@@ -1,0 +1,7 @@
+spring:
+  application:
+    name: airport-kr
+  config:
+    import: optional:file:.env[.properties]
+  jackson:
+    time-zone: Asia/Seoul
