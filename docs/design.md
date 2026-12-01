@@ -4,7 +4,7 @@
 
 - 작성일: 2026-12-01
 - 외부 API의 상세 내용(호출 경로, 응답 필드, 검증 결과)은 [external-apis.md](external-apis.md)에 있습니다. 이 문서에서는 섹션 번호(예: 1-3)로만 참조합니다.
-- 구조는 airport-pus(구버전, 김해 전용)를 따르되 기능은 새로 만듭니다.
+- 패키지 구조와 코드 작성 방식은 airport-pus(구버전, 김해 전용)를 따르고, 기능은 새로 만듭니다. 구버전보다 개선하는 부분은 확인을 받은 뒤 반영합니다(10장의 결정 기록 참고).
 
 ---
 
@@ -39,85 +39,91 @@
 | 응답 형식 | JSON만 사용 (`type=json`) | XML 파싱(jackson-xml, JAXB) 제거 |
 | 캐시 | Caffeine (메모리 캐시) | Redis 제거 |
 | API 문서 | springdoc-openapi 3.2.1 (Swagger UI) | 2.4.0 → 3.2.1 (Boot 4 호환) |
-| DTO | Java `record` | Lombok은 꼭 필요한 곳에만 사용 |
-| 테스트 | JUnit 5, `MockRestServiceServer` | `contextLoads` 하나 → 기능별 테스트 |
+| 코드 작성 | Lombok (`@Getter`, `@Setter`, `@RequiredArgsConstructor`, `@Slf4j`), DTO는 `record` | 같음 |
+| 테스트 | JUnit 5, `MockMvc`, `MockRestServiceServer` | `contextLoads` 하나 → 기능별 테스트 |
 
 ---
 
 ## 3. 패키지 구조
 
-구버전처럼 `domain/{기능}/presentation|service` 구조를 쓰고, 데이터 출처가 둘(한국공항공사, 인천공항공사)인 기능은 `provider` 계층으로 나눕니다.
+구버전처럼 `common/{config, exception, logging}`과 `domain/{기능}/{domain, exception, service, presentation}` 구조를 씁니다.
 
 ```
 com.airportkr
-├── AirportKrApplication
+├── AirportKrApplication          @PostConstruct 에서 기본 시간대(Asia/Seoul) 설정
 ├── common
-│   ├── airport        Airport(enum), Operator(enum), Terminal(enum)
-│   ├── client         DataGoKrClient (공통 호출, 페이지 처리, 오류 변환)
-│   ├── config         RestClientConfig, CacheConfig, OpenApiConfig, CorsConfig, ApiProperties
-│   ├── exception      AirportKrException, ErrorCode, ErrorResponse, GlobalExceptionHandler
-│   └── time           KST 시간 처리 (Clock 주입)
-├── domain
-│   ├── flight
-│   │   ├── presentation   FlightController, dto/FlightResponse ...
-│   │   ├── service        FlightService, CodeshareMerger, FlightStatus(enum)
-│   │   └── provider       FlightProvider(interface), KacFlightProvider, IiacFlightProvider, dto/(외부 응답 record)
-│   ├── congestion
-│   │   ├── presentation   CongestionController, dto/CongestionResponse
-│   │   ├── service        CongestionService, CongestionLevel(enum)
-│   │   └── provider       CongestionProvider, KacCongestionProvider, IiacCongestionProvider
-│   ├── parking
-│   │   ├── presentation   ParkingController, dto/(ParkingLotResponse, ParkingFeeRequest, ParkingFeeResponse)
-│   │   ├── service        ParkingLotService, ParkingFeeCalculator, ParkingFeePolicy(요금표 바인딩)
-│   │   └── provider       ParkingStatusProvider, KacParkingStatusProvider, IiacParkingStatusProvider
-│   └── holiday
-│       ├── service        HolidayService (내부 전용, 컨트롤러 없음)
-│       └── provider       HolidayClient
-└── resources
-    ├── application.yml
-    └── parking-fees.yml   주차요금표, 주차장 대응표
+│   ├── client         DataGoKrClient, DataGoKrPage (data.go.kr 공통 호출)
+│   ├── config         ApiProperties, CorsProperties, RestClientConfig, CacheConfig, SwaggerConfig, WebConfig
+│   ├── exception      AirportKrException, ExternalApiException, ErrorResponse, GlobalExceptionHandler
+│   └── logging        LoggingUtils
+└── domain
+    ├── airport
+    │   ├── domain          Airport, Operator, Terminal (enum)
+    │   ├── exception       AirportNotFoundException
+    │   ├── service         AirportService
+    │   └── presentation    AirportController, dto/AirportResponse
+    ├── flight
+    │   ├── service         FlightService, KacFlightService, IiacFlightService, dto/(외부 응답)
+    │   └── presentation    FlightController, dto/FlightResponse ...
+    ├── congestion
+    │   ├── service         CongestionService, KacCongestionService, IiacCongestionService, dto/(외부 응답)
+    │   └── presentation    CongestionController, dto/CongestionResponse
+    ├── parking
+    │   ├── exception       FeeGroupNotFoundException, VehicleTypeNotSupportedException
+    │   ├── service         ParkingService, ParkingFeeService, (운영기관별 현황 서비스), dto/(외부 응답)
+    │   └── presentation    ParkingController, dto/(ParkingLotResponse, ParkingFeeRequest, ParkingFeeResponse), dto/value/(enum)
+    └── holiday
+        └── service         HolidayService (내부 전용, 컨트롤러 없음)
+
+resources
+├── application.yml
+└── parking-fees.yml   주차요금표, 주차장 대응표
 ```
 
-- 서비스는 `Airport.operator`(KAC / IIAC)로 provider를 고릅니다. 컨트롤러와 서비스는 출처를 모릅니다.
-- 외부 응답 record는 provider 패키지 안에만 두고, 밖으로는 공통 모델만 내보냅니다.
+- 데이터 출처가 둘(한국공항공사, 인천공항공사)인 기능은 서비스를 운영기관별로 나눕니다(예: `KacFlightService`, `IiacFlightService`). 기능 서비스(`FlightService`)가 `Airport.getOperator()`로 골라 호출하고, 컨트롤러는 출처를 모릅니다.
+- 외부 API 응답 DTO는 구버전처럼 `service/dto`에 두고, 밖으로는 `presentation/dto`의 응답만 내보냅니다.
 - 구버전의 공휴일 API(`GET /holiday`)는 프런트가 휴일 시간을 직접 나눠 보내기 위해 있었습니다. 새 요금 계산은 서버가 입·출차 시각으로 직접 나누므로 공개 API로 두지 않습니다.
 
 ---
 
 ## 4. 공항 모델
 
-```java
-enum Operator { KAC, IIAC }   // 한국공항공사, 인천국제공항공사
+`domain/airport/domain/Airport`
 
-enum Airport {
+```java
+@Getter
+public enum Airport {
   GMP("김포국제공항", "Gimpo",   Operator.KAC,  List.of()),
   PUS("김해국제공항", "Gimhae",  Operator.KAC,  List.of()),
   CJU("제주국제공항", "Jeju",    Operator.KAC,  List.of()),
   ICN("인천국제공항", "Incheon", Operator.IIAC, List.of(Terminal.T1, Terminal.T2));
+
+  public static Airport fromCode(String code) { ... }  // 없으면 AirportNotFoundException
 }
 ```
 
-- 경로의 공항 코드는 대소문자를 구분하지 않습니다(`pus`, `PUS` 모두 허용). 지원하지 않는 코드는 404 `AIRPORT_NOT_FOUND`입니다.
+- `Operator`: `KAC`(한국공항공사), `IIAC`(인천국제공항공사)
+- 경로의 공항 코드는 대소문자와 앞뒤 공백을 무시합니다(`pus`, `PUS` 모두 허용). 지원하지 않는 코드는 404 `AIRPORT_NOT_FOUND`입니다.
 
 ---
 
 ## 5. 우리 서비스 API 명세
 
-- 기본 경로: `/api/v1`
+- 기본 경로: `/api` (결정, 10장)
 - 응답은 감싸지 않은 JSON입니다(구버전과 같음). 오류는 8장의 `ErrorResponse` 형식입니다.
-- 시각은 모두 한국 시간 ISO-8601(`2026-12-01T14:30:00+09:00`)로 내려줍니다.
+- 시각은 한국 시간 `LocalDateTime` 형식(`2026-12-01T14:30:00`)으로 내려줍니다. 서버 기본 시간대가 Asia/Seoul입니다.
 
-| 메서드 | 경로 | 설명 |
-|---|---|---|
-| GET | `/api/v1/airports` | 지원 공항 목록 |
-| GET | `/api/v1/airports/{airport}/flights` | 오늘 항공편 목록 |
-| GET | `/api/v1/airports/{airport}/congestion` | 출국장 혼잡도 |
-| GET | `/api/v1/airports/{airport}/parking-lots` | 주차장 현황 |
-| POST | `/api/v1/airports/{airport}/parking-fee` | 주차요금 계산 |
+| 메서드 | 경로 | 설명 | 상태 |
+|---|---|---|---|
+| GET | `/api/airports` | 지원 공항 목록 | 구현됨 |
+| GET | `/api/airports/{airport}/flights` | 오늘 항공편 목록 | |
+| GET | `/api/airports/{airport}/congestion` | 출국장 혼잡도 | |
+| GET | `/api/airports/{airport}/parking-lots` | 주차장 현황 | |
+| POST | `/api/airports/{airport}/parking-fee` | 주차요금 계산 | |
 
 ### 5-1. 공항 목록
 
-`GET /api/v1/airports`
+`GET /api/airports`
 
 ```json
 [
@@ -128,7 +134,7 @@ enum Airport {
 
 ### 5-2. 항공편
 
-`GET /api/v1/airports/{airport}/flights`
+`GET /api/airports/{airport}/flights`
 
 | 파라미터 | 필수 | 값 | 설명 |
 |---|---|---|---|
@@ -142,7 +148,7 @@ enum Airport {
 {
   "airport": "PUS",
   "type": "DEPARTURE",
-  "updatedAt": "2026-12-01T14:30:12+09:00",
+  "updatedAt": "2026-12-01T14:30:12",
   "partial": false,
   "flights": [
     {
@@ -152,8 +158,8 @@ enum Airport {
       "line": "DOMESTIC",
       "origin": { "code": "PUS", "name": "부산/김해" },
       "destination": { "code": "GMP", "name": "서울/김포" },
-      "scheduledAt": "2026-12-01T15:00:00+09:00",
-      "estimatedAt": "2026-12-01T15:10:00+09:00",
+      "scheduledAt": "2026-12-01T15:00:00",
+      "estimatedAt": "2026-12-01T15:10:00",
       "status": "DELAYED",
       "statusLabel": "지연",
       "gate": "3",
@@ -193,12 +199,12 @@ enum Airport {
 
 ### 5-3. 출국장 혼잡도
 
-`GET /api/v1/airports/{airport}/congestion`
+`GET /api/airports/{airport}/congestion`
 
 ```json
 {
   "airport": "ICN",
-  "updatedAt": "2026-12-01T14:30:00+09:00",
+  "updatedAt": "2026-12-01T14:30:00",
   "overall": { "level": 2, "label": "보통" },
   "areas": [
     { "id": "T1-DG1_E", "name": "1번 출국장 동편", "terminal": "T1",
@@ -213,12 +219,12 @@ enum Airport {
 
 ### 5-4. 주차장 현황
 
-`GET /api/v1/airports/{airport}/parking-lots`
+`GET /api/airports/{airport}/parking-lots`
 
 ```json
 {
   "airport": "GMP",
-  "updatedAt": "2026-12-01T14:30:03+09:00",
+  "updatedAt": "2026-12-01T14:30:03",
   "parkingLots": [
     {
       "id": "GMP-DOM1",
@@ -243,7 +249,7 @@ enum Airport {
 
 ### 5-5. 주차요금 계산
 
-`POST /api/v1/airports/{airport}/parking-fee`
+`POST /api/airports/{airport}/parking-fee`
 
 요청:
 
@@ -264,7 +270,9 @@ enum Airport {
 | `entryAt`, `exitAt` | O | 한국 시간 `yyyy-MM-ddTHH:mm`. `exitAt`이 `entryAt`보다 늦어야 함 |
 | `discount` | | 생략하면 `NONE` |
 
-`discount` 값:
+- 필수 값 누락과 형식 오류는 요청값 검증(`@Valid`)으로 400을 돌려줍니다(8장).
+
+`discount` 값 (구버전 `DiscountType`처럼 `presentation/dto/value`의 enum):
 
 | 값 | 감면율 | 공항 |
 |---|---|---|
@@ -294,37 +302,41 @@ enum Airport {
 ```
 
 - 계산 규칙은 external-apis.md 3-5-2 "요금 계산 규칙 (확정)"을 그대로 구현합니다.
-- 요금표 목록은 `GET /api/v1/airports/{airport}/parking-fee/groups`로 제공합니다(요금표 ID, 이름, 차종별 기본·추가·최대요금). 프런트가 요금 안내 화면을 만들 때 씁니다.
+- 요금표 목록은 `GET /api/airports/{airport}/parking-fee/groups`로 제공합니다(요금표 ID, 이름, 차종별 기본·추가·최대요금). 프런트가 요금 안내 화면을 만들 때 씁니다.
 
 ---
 
 ## 6. 외부 API 호출
 
-### 6-1. 공통 클라이언트 (`DataGoKrClient`)
+### 6-1. 공통 클라이언트 (`common/client/DataGoKrClient`)
 
-- 기본 주소 `https://apis.data.go.kr`, 인증키는 `DATA_GO_KR_SERVICE_KEY`(디코딩 키)입니다. `RestClient`가 URL 인코딩합니다.
-- 모든 호출에 `type=json`을 붙입니다. 공휴일 API만 `_type=json`입니다.
+- `RestClientConfig`가 `dataGoKrRestClient` 빈(타임아웃 설정 포함)을 만들고, `DataGoKrClient`가 주입받아 씁니다(구버전 `WebClientConfig` 방식).
+- 기본 주소 `https://apis.data.go.kr`, 인증키는 `DATA_GO_KR_SERVICE_KEY`(디코딩 키)입니다. `DataGoKrClient`가 모든 쿼리 값을 URL 인코딩합니다.
+- 모든 호출에 `type=json`을 붙입니다. 호출하는 쪽에서 `type` 또는 `_type`(공휴일 API)을 넘기면 그 값을 씁니다.
 - 타임아웃: 연결 3초, 응답 10초
-- 재시도: 타임아웃과 5xx만 1회
-- 오류 변환
-  - `OpenAPI_ServiceResponse.cmmMsgHeader`가 오면 `errMsg`를 담아 `UpstreamException`으로 바꿉니다(예: `SERVICE_KEY_IS_NOT_REGISTERED_ERROR`).
-  - `response.header.resultCode`가 `00`이 아니어도 `UpstreamException`입니다.
-- 목록 위치 차이 흡수: 한국공항공사 `body.items.item[]`, 인천 `body.items[]`. 항목이 1개일 때 배열이 아니라 객체로 오는 경우도 처리합니다.
+- 재시도: 연결 실패와 5xx만 1회
+- 오류 변환 (`ExternalApiException`)
+  - `OpenAPI_ServiceResponse.cmmMsgHeader`가 오면 `errMsg`를 담습니다(예: `SERVICE_KEY_IS_NOT_REGISTERED_ERROR`). 502 `EXTERNAL_API_ERROR`
+  - `response.header.resultCode`가 `00`이 아니거나 HTTP 4xx·5xx도 502 `EXTERNAL_API_ERROR`
+  - JSON이 아닌 오류 본문은 XML의 `errMsg` 등을 꺼내 담습니다.
+  - 응답 시간 초과는 504 `EXTERNAL_API_TIMEOUT`
+  - 제공처의 오류 내용(`source`, `detail`)은 로그에만 남기고 응답에는 내보내지 않습니다.
+- 목록 위치 차이 흡수: 한국공항공사 `body.items.item[]`, 인천 `body.items[]`. 항목이 1개일 때 객체로, 비었을 때 빈 문자열로 오는 경우도 처리합니다.
 - 숫자 타입 차이 흡수: 인천은 숫자가 문자열(`"305.0"`)로 옵니다.
-- 페이지 처리: `numOfRows=100`(한국공항공사 일부 API는 100 초과 시 오류)으로 `totalCount`까지 반복합니다.
-- 로그에 인증키가 남지 않게 URL을 가려서 기록합니다.
+- 페이지 처리: `getAllItems`가 `numOfRows=100`(한국공항공사 일부 API는 100 초과 시 오류)으로 `totalCount`까지 반복합니다.
+- 인증키는 로그와 예외에 남기지 않습니다.
 
 ### 6-2. 캐시 (Caffeine, 메모리)
 
-| 대상 | 키 | 유지 시간 | 이유 |
-|---|---|---|---|
-| 항공편 | 공항 + 출발/도착 + (인천) 터미널 | 60초 | 원본이 1분 단위 갱신, 한 요청에 여러 페이지 호출 |
-| 한국공항공사 코드쉐어 대응표 | 공항 + 출발/도착 | 5분 | 편성 변경이 드묾 |
-| 혼잡도 | 공항 | 60초 | 원본 1분 단위 갱신 |
-| 주차장 현황 | 공항 | 60초 | 원본 1분 단위 갱신 |
-| 공휴일 | 연도 | 24시간 | 연 단위 데이터 |
+| 대상 | 캐시 이름 | 키 | 유지 시간 | 이유 |
+|---|---|---|---|---|
+| 항공편 | `flights` | 공항 + 출발/도착 + (인천) 터미널 | 60초 | 원본이 1분 단위 갱신, 한 요청에 여러 페이지 호출 |
+| 한국공항공사 코드쉐어 대응표 | `kacCodeshare` | 공항 + 출발/도착 | 5분 | 편성 변경이 드묾 |
+| 혼잡도 | `congestion` | 공항 | 60초 | 원본 1분 단위 갱신 |
+| 주차장 현황 | `parkingStatus` | 공항 | 60초 | 원본 1분 단위 갱신 |
+| 공휴일 | `holidays` | 연도 | 24시간 | 연 단위 데이터 |
 
-- 요청이 왔을 때 비어 있으면 채우는 방식입니다. 스케줄러로 미리 채우지는 않습니다.
+- `CacheConfig`에 캐시 이름과 유지 시간을 등록해 두었습니다. 요청이 왔을 때 비어 있으면 채우는 방식이고, 스케줄러로 미리 채우지는 않습니다.
 - 인천 API는 개발계정에서 하루 1,000건 제한이라, 캐시가 없으면 개발 중에도 한도에 걸릴 수 있습니다.
 
 ### 6-3. 요금 변경 확인 (후순위)
@@ -337,25 +349,29 @@ enum Airport {
 
 ## 7. 설정
 
-`application.yml`
+`application.yml` (구버전처럼 `spring` 아래에 둡니다)
 
 ```yaml
 spring:
+  application:
+    name: airport-kr
   config:
     import: optional:file:.env[.properties]
+  jackson:
+    time-zone: Asia/Seoul
 
-airport-kr:
-  data-go-kr:
+  api:                      # ApiProperties
+    service-key: ${DATA_GO_KR_SERVICE_KEY:}
     base-url: https://apis.data.go.kr
-    service-key: ${DATA_GO_KR_SERVICE_KEY}
     connect-timeout: 3s
     read-timeout: 10s
-  cors:
+
+  cors:                     # CorsProperties
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
 ```
 
 - `.env`는 로컬 개발용이고 git에 올라가지 않습니다. 운영 환경에서는 환경변수로 넣습니다.
-- CORS는 허용 출처를 설정으로 받습니다. 구버전의 "모든 출처 + 쿠키 허용"은 쓰지 않습니다(방문자 쿠키 기능이 없어져 쿠키도 필요 없음).
+- CORS(`WebConfig`)는 허용 출처를 설정에서 읽고 쿠키는 허용하지 않습니다. 요청 방식과 헤더 허용은 구버전과 같습니다(결정, 10장).
 
 `parking-fees.yml` (주차요금표, 3-5·3-5-2 내용)
 
@@ -381,39 +397,51 @@ parking-fees:
 
 ## 8. 오류 처리
 
-`ErrorResponse` (구버전과 같은 형식)
+구버전과 같은 구조입니다.
+
+- `AirportKrException(status, errorCode, message)`를 기본으로, 기능별 예외 클래스를 둡니다(예: `AirportNotFoundException`). 외부 API 실패는 `ExternalApiException`입니다.
+- `GlobalExceptionHandler`가 `ErrorResponse`로 바꾸고, `LoggingUtils`로 로그를 남깁니다.
+
+`ErrorResponse`
 
 ```json
-{ "status": 404, "errorCode": "AIRPORT_NOT_FOUND", "message": "지원하지 않는 공항입니다.", "timestamp": "2026-12-01T14:30:00+09:00" }
+{ "status": 404, "errorCode": "AIRPORT_NOT_FOUND", "message": "지원하지 않는 공항입니다.", "timestamp": "2026-12-01T14:30:00" }
 ```
 
-| 상태 | 코드 | 상황 |
-|---|---|---|
-| 400 | `INVALID_ARGUMENT` | 파라미터 값·형식 오류, 출차가 입차보다 빠름 |
-| 400 | `VEHICLE_TYPE_NOT_SUPPORTED` | 대형 요금이 없는 주차장에 `LARGE` |
-| 404 | `AIRPORT_NOT_FOUND` | 지원하지 않는 공항 코드 |
-| 404 | `FEE_GROUP_NOT_FOUND` | 해당 공항에 없는 요금표 ID |
-| 502 | `UPSTREAM_ERROR` | 외부 API 오류 응답 (인증키 미등록 포함) |
-| 504 | `UPSTREAM_TIMEOUT` | 외부 API 시간 초과 |
-| 500 | `SERVER_UNKNOWN` | 그 밖의 오류 |
+| 상태 | 코드 | 상황 | 상태 |
+|---|---|---|---|
+| 400 | `INVALID_ARGUMENT` | 요청값 검증 실패, 본문 형식 오류, 출차가 입차보다 빠름 | 구현됨 |
+| 400 | `TYPE_MISMATCH` | 파라미터 타입 불일치 | 구현됨 |
+| 400 | `NULL_VALUE` | 필수 파라미터 누락 | 구현됨 |
+| 400 | `VEHICLE_TYPE_NOT_SUPPORTED` | 대형 요금이 없는 주차장에 `LARGE` | 주차요금 구현 때 |
+| 404 | `AIRPORT_NOT_FOUND` | 지원하지 않는 공항 코드 | 구현됨 |
+| 404 | `FEE_GROUP_NOT_FOUND` | 해당 공항에 없는 요금표 ID | 주차요금 구현 때 |
+| 404 | `NOT_FOUND` | 없는 경로 | 구현됨 |
+| 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 요청 방식 | 구현됨 |
+| 500 | `SERVER_UNKNOWN` | 그 밖의 오류 (`NullPointerException` 포함) | 구현됨 |
+| 502 | `EXTERNAL_API_ERROR` | 외부 API 오류 응답 (인증키 미등록 포함) | 구현됨 |
+| 504 | `EXTERNAL_API_TIMEOUT` | 외부 API 시간 초과 | 구현됨 |
 
+- `NullPointerException`은 구버전과 달리 500입니다(결정, 10장). 서버 버그가 사용자 입력 오류로 보이지 않게 하고, 입력 누락은 요청값 검증으로 잡습니다.
+- 없는 경로(404)와 지원하지 않는 요청 방식(405)도 `ErrorResponse` 형식입니다(결정, 10장).
 - **부분 실패:** 한 요청이 여러 출처를 부를 때(인천 T1·T2, 한국공항공사 `/info` + 코드쉐어 대응표) 일부만 실패하면 실패로 끝내지 않습니다.
   - 인천 T1만 실패: T2 결과만 돌려주고 `partial: true`
   - 코드쉐어 대응표만 실패: 묶지 않은 목록을 돌려주고 `partial: true`
   - 모두 실패해야 502
-- 구버전처럼 `NullPointerException`을 400으로 바꾸지 않습니다(서버 버그가 사용자 입력 오류로 보이는 문제). 입력 검증은 Bean Validation으로 합니다.
 
 ---
 
 ## 9. 테스트
 
-| 대상 | 방법 | 기준 데이터 |
-|---|---|---|
-| 주차요금 계산 | 단위 테스트 | external-apis.md 3-5-2 "검증 사례" 표 (공식 계산기 결과) |
-| 코드쉐어 묶기 | 단위 테스트 | 저장해 둔 실제 응답 (김해 출발, 인천 T2 출발·도착) |
-| 혼잡도 레벨 변환 | 단위 테스트 | 19·20·39·40·59·60분 경계값 |
-| 외부 응답 파싱 | `MockRestServiceServer` | 실제 응답 JSON (인증키 가린 것)을 `src/test/resources/fixtures`에 저장 |
-| 부분 실패 | `MockRestServiceServer` | T1 403 + T2 정상 |
+| 대상 | 방법 | 기준 데이터 | 상태 |
+|---|---|---|---|
+| 공통 호출기 | `MockRestServiceServer` | 인증키 인코딩, 목록 위치 차이, 오류 응답 3종, 페이지 처리 | 구현됨 |
+| 오류 처리·CORS·공항 API | `@WebMvcTest`, 단위 테스트 | 404·405 형식, NPE → 500, 허용 출처만 통과 | 구현됨 |
+| 주차요금 계산 | 단위 테스트 | external-apis.md 3-5-2 "검증 사례" 표 (공식 계산기 결과) | |
+| 코드쉐어 묶기 | 단위 테스트 | 저장해 둔 실제 응답 (김해 출발, 인천 T2 출발·도착) | |
+| 혼잡도 레벨 변환 | 단위 테스트 | 19·20·39·40·59·60분 경계값 | |
+| 외부 응답 파싱 | `MockRestServiceServer` | 실제 응답 JSON (인증키 가린 것)을 `src/test/resources/fixtures`에 저장 | |
+| 부분 실패 | `MockRestServiceServer` | T1 403 + T2 정상 | |
 
 ---
 
@@ -421,18 +449,29 @@ parking-fees:
 
 | 항목 | 초안 | 비고 |
 |---|---|---|
-| API 경로·응답 형식 | 5장 | 프런트가 구버전 API를 그대로 쓰고 있다면 호환 여부를 정해야 함 |
+| 응답 형식·프런트 호환 | 5장 | 프런트가 구버전 API를 그대로 쓰고 있다면 호환 여부를 정해야 함 |
 | 항공편 기본 시간 필터 | 지금 − 30분 이후 | 구버전은 "지금 + 10분 이후"만 보여줘서 막 출발한 편이 안 보였음 |
 | 인천 혼잡도 전체 레벨 | 운영 중 출국장 평균 대기시간 | 터미널별 전체 레벨도 줄지 |
 | 인천 주차장 상태 기준 | 미정 | 예: 점유율 90% 미만 원활, 98% 미만 혼잡, 그 이상 만차 |
 | 요금 변경 확인 기능 | 후순위 (6-3) | 1차 출시 포함 여부 |
-| ~~Java 버전~~ | **결정: 17 유지** (2026-12-01) | 개발 PC가 회사 PC라 다른 프로젝트(모두 Java 17)에 영향을 주지 않는 것이 우선. 나중에 21이 필요하면 Gradle 툴체인으로 이 프로젝트에서만 전환하고, 시스템 `JAVA_HOME`·`PATH`·Oracle JDK 설치 프로그램은 쓰지 않음 |
+
+**결정 기록**
+
+| 날짜 | 항목 | 결정 |
+|---|---|---|
+| 2026-12-01 | Java 버전 | 17 유지. 개발 PC가 회사 PC라 다른 프로젝트(모두 Java 17)에 영향을 주지 않는 것이 우선. 나중에 21이 필요하면 Gradle 툴체인으로 이 프로젝트에서만 전환하고, 시스템 `JAVA_HOME`·`PATH`·Oracle JDK 설치 프로그램은 쓰지 않음 |
+| 2026-12-01 | 코드 작성 방식 | 구버전 airport-pus 양식을 따름 (Lombok, 패키지 구조, 예외·로그·설정 형식). 개선은 확인 후 반영 |
+| 2026-12-01 | 외부 API 호출 | 공통 호출기(`DataGoKrClient`) 하나로 처리 |
+| 2026-12-01 | API 경로 | `/api` 접두사 (`/api/airports`) |
+| 2026-12-01 | CORS | 허용 출처만 설정에서 받고 쿠키는 허용하지 않음 |
+| 2026-12-01 | NPE 처리 | 500으로 응답, 입력 누락은 요청값 검증으로 400 |
+| 2026-12-01 | 404·405 형식 | `ErrorResponse`로 통일 |
 
 ---
 
 ## 11. 구현 순서
 
-1. ✅ 프로젝트 생성: Gradle, Spring Boot 4.2, 공통(`Airport`, `DataGoKrClient`, 예외, 설정, Swagger), 공항 목록 API (2026-12-01)
+1. ✅ 프로젝트 생성과 공통 기반: 공통 호출기, 예외·로그, 설정(API·CORS·캐시·Swagger), 공항 목록 API (2026-12-01)
 2. 주차요금 계산: 외부 API가 공휴일 하나뿐이고 검증 사례가 있어 먼저 완성
 3. 주차장 현황: 주차장 대응표(`parking-fees.yml`)를 2와 함께 씀
 4. 출국장 혼잡도
