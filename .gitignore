@@ -34,5 +34,8 @@ out/
 ### VS Code ###
 .vscode/
 
+### Claude Code (로컬 전용 스킬·설정) ###
+.claude/
+
 ### Logs ###
 *.log
