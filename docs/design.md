@@ -59,9 +59,7 @@ com.airportkr
 └── domain
     ├── airport
     │   ├── domain          Airport, Operator, Terminal (enum)
-    │   ├── exception       AirportNotFoundException
-    │   ├── service         AirportService
-    │   └── presentation    AirportController, dto/AirportResponse
+    │   └── exception       AirportNotFoundException
     ├── flight
     │   ├── service         FlightService, KacFlightService, IiacFlightService, dto/(외부 응답)
     │   └── presentation    FlightController, dto/FlightResponse ...
@@ -115,22 +113,12 @@ public enum Airport {
 
 | 메서드 | 경로 | 설명 | 상태 |
 |---|---|---|---|
-| GET | `/api/airports` | 지원 공항 목록 | 구현됨 |
-| GET | `/api/airports/{airport}/flights` | 오늘 항공편 목록 | |
+| GET | `/api/airports/{airport}/flights` | 오늘 항공편 목록 | 구현됨 |
 | GET | `/api/airports/{airport}/congestion` | 출국장 혼잡도 | |
 | GET | `/api/airports/{airport}/parking-lots` | 주차장 현황 | |
 | POST | `/api/airports/{airport}/parking-fee` | 주차요금 계산 | |
 
-### 5-1. 공항 목록
-
-`GET /api/airports`
-
-```json
-[
-  { "code": "PUS", "name": "김해국제공항", "nameEn": "Gimhae", "terminals": [] },
-  { "code": "ICN", "name": "인천국제공항", "nameEn": "Incheon", "terminals": ["T1", "T2"] }
-]
-```
+- 지원 공항 목록 API는 두지 않습니다(결정, 10장). 공항 코드는 `GMP`, `PUS`, `CJU`, `ICN`이고 인천만 터미널(`T1`, `T2`)이 있습니다.
 
 ### 5-2. 항공편
 
@@ -142,7 +130,7 @@ public enum Airport {
 | `line` | | `DOMESTIC`, `INTERNATIONAL` | 생략하면 전체 |
 | `terminal` | | `T1`, `T2` | 인천만. 생략하면 두 터미널 |
 | `flightNumber` | | 예: `KE1505` | 편명 검색. 코드쉐어 편명으로 검색해도 마스터 편을 돌려줌 |
-| `from` | | `HH:mm` | 이 시각 이후 예정 편만. 생략하면 **지금 − 30분** 이후 |
+| `from` | | `HH:mm` | 이 시각 이후 편만(변경 시각, 없으면 예정 시각 기준). 생략하면 **지금 − 30분** 이후 |
 
 ```json
 {
@@ -171,13 +159,23 @@ public enum Airport {
 
 - 정렬: `estimatedAt`(없으면 `scheduledAt`) 오름차순
 - `partial`: 데이터 출처 일부가 실패했을 때 `true`입니다(예: 인천 T1 실패, T2만 반환). 8장 참고.
+- 시간 필터는 `estimatedAt`(없으면 `scheduledAt`) 기준입니다. `from`이 없으면 지금 − 30분 이후, 있으면 오늘 그 시각 이후입니다.
+- `flightNumber`로 검색할 때는 `from`을 따로 보내지 않는 한 시간 필터를 적용하지 않습니다(이미 출발한 편도 찾을 수 있게).
+- `terminal`은 인천에만 적용하고, 다른 공항에서는 무시합니다.
+- 인천 도착 조회에 섞여 오는 전날 예정 편(밤에 떠나 오늘 도착)도 포함합니다.
 
 **운항상태 정규화** (`status`)
 
 | 값 | 원본 (`rmkKor` / `remark`) |
 |---|---|
 | `SCHEDULED` | 빈 값 |
+| `CHECK_IN` | 수속중 |
+| `CHECK_IN_CLOSING` | 마감예정 |
+| `CHECK_IN_CLOSED` | 수속마감 |
+| `BOARDING_SOON` | 탑승준비, 탑승장 입장 |
 | `BOARDING` | 탑승중 |
+| `BOARDING_CLOSED` | 탑승마감 |
+| `GATE_CHANGED` | 탑승구 변경 |
 | `DEPARTED` | 출발 |
 | `ARRIVED` | 도착 |
 | `LANDED` | 착륙 |
@@ -187,13 +185,15 @@ public enum Airport {
 | `OTHER` | 그 밖의 값 (원문은 `statusLabel`에 그대로) |
 
 - `statusLabel`에는 원문을 그대로 넣습니다. 새 상태 값이 생겨도 화면에는 원문이 보입니다.
+- 원문은 공백을 모두 빼고 비교합니다(`탑승장 입장`, `탑승구 변경`처럼 띄어쓰기가 섞여 옴).
+- 수속·탑승 단계 값(`CHECK_IN` ~ `GATE_CHANGED`)은 2026-12-01 실제 데이터에서 확인한 원문으로 추가했습니다(김해·제주·인천).
 
 **출처별 처리**
 
 | 항목 | 한국공항공사 (1-3) | 인천 (1-4) |
 |---|---|---|
-| 호출 | `/info` 전체 페이지 + 코드쉐어용 `/depart` 또는 `/arrival` | T1·T2 출발 또는 도착, `searchDate=오늘` |
-| 시각 | `std`/`etd`(`HHmm`) + 오늘 날짜 | `scheduleDatetime`/`estimatedDatetime` (`YYYYMMDDHHmm`) |
+| 호출 | `/info` 전체 페이지 + 코드쉐어용 `/depart` 또는 `/arrival` | T1·T2 각각 `searchDate=오늘`로 기본 조회 + 예정 기준 조회(`searchdtCode=S`), `fid`로 중복 제거 |
+| 시각 | `std`/`etd`(`HHmm`) + 오늘 날짜. 변경 시각이 예정과 12시간 넘게 차이 나면 하루 앞뒤로 보정 | `scheduleDatetime`/`estimatedDatetime` (`YYYYMMDDHHmm`) |
 | 코드쉐어 | 1-5 규칙 (대응표) | 1-5 규칙 (`Master`/`Slave`) |
 | 상대 공항 | `city` + `boardingKor`/`arrivedKor` | `airportCode` + `airport` |
 
@@ -330,13 +330,15 @@ public enum Airport {
 
 | 대상 | 캐시 이름 | 키 | 유지 시간 | 이유 |
 |---|---|---|---|---|
-| 항공편 | `flights` | 공항 + 출발/도착 + (인천) 터미널 | 60초 | 원본이 1분 단위 갱신, 한 요청에 여러 페이지 호출 |
-| 한국공항공사 코드쉐어 대응표 | `kacCodeshare` | 공항 + 출발/도착 | 5분 | 편성 변경이 드묾 |
+| 항공편 | `flights` | 공항 + 출발/도착 + 날짜 (인천은 T1·T2를 합쳐 저장, 터미널 필터는 캐시 뒤에서) | 60초 | 원본이 1분 단위 갱신, 한 요청에 여러 페이지 호출 |
+| 한국공항공사 코드쉐어 대응표 | `kacCodeshare` | 공항 + 출발/도착 + 날짜 | 5분 | 편성 변경이 드묾 |
 | 혼잡도 | `congestion` | 공항 | 60초 | 원본 1분 단위 갱신 |
 | 주차장 현황 | `parkingStatus` | 공항 | 60초 | 원본 1분 단위 갱신 |
 | 공휴일 | `holidays` | 연도 | 24시간 | 연 단위 데이터 |
 
 - `CacheConfig`에 캐시 이름과 유지 시간을 등록해 두었습니다. 요청이 왔을 때 비어 있으면 채우는 방식이고, 스케줄러로 미리 채우지는 않습니다.
+- `@Cacheable(sync = true)`로, 캐시가 만료된 순간 요청이 몰려도 외부 API는 한 번만 부릅니다.
+- 캐시가 비었을 때 호출 수(1회 조회 기준): 김해 출발 약 6페이지(`/info` + 대응표), 인천 약 32페이지(T1·T2 × 기본·예정 기준 조회 × 약 8페이지).
 - 인천 API는 개발계정에서 하루 1,000건 제한이라, 캐시가 없으면 개발 중에도 한도에 걸릴 수 있습니다.
 
 ### 6-3. 요금 변경 확인 (후순위)
@@ -427,7 +429,7 @@ parking-fees:
 - **부분 실패:** 한 요청이 여러 출처를 부를 때(인천 T1·T2, 한국공항공사 `/info` + 코드쉐어 대응표) 일부만 실패하면 실패로 끝내지 않습니다.
   - 인천 T1만 실패: T2 결과만 돌려주고 `partial: true`
   - 코드쉐어 대응표만 실패: 묶지 않은 목록을 돌려주고 `partial: true`
-  - 모두 실패해야 502
+  - 모두 실패해야 502. 실패 원인 중 시간 초과가 있으면 504
 
 ---
 
@@ -436,12 +438,14 @@ parking-fees:
 | 대상 | 방법 | 기준 데이터 | 상태 |
 |---|---|---|---|
 | 공통 호출기 | `MockRestServiceServer` | 인증키 인코딩, 목록 위치 차이, 오류 응답 3종, 페이지 처리 | 구현됨 |
-| 오류 처리·CORS·공항 API | `@WebMvcTest`, 단위 테스트 | 404·405 형식, NPE → 500, 허용 출처만 통과 | 구현됨 |
+| 오류 처리·CORS | `@WebMvcTest`(테스트 전용 컨트롤러), 단위 테스트 | 404·405 형식, NPE → 500, 허용 출처만 통과 | 구현됨 |
 | 주차요금 계산 | 단위 테스트 | external-apis.md 3-5-2 "검증 사례" 표 (공식 계산기 결과) | |
-| 코드쉐어 묶기 | 단위 테스트 | 저장해 둔 실제 응답 (김해 출발, 인천 T2 출발·도착) | |
+| 코드쉐어 묶기 | 단위 테스트 | 마스터에 붙이기, 마스터 없는 편 유지, 예정 시각이 다른 편 구분 | 구현됨 |
+| 항공편 출처별 변환 | `MockRestServiceServer` | 한국공항공사 출발·도착 변환, 자정 넘긴 지연, 코드쉐어 대응표 실패 시 `partial` / 인천 T1·T2 합치기, T1 403 시 `partial`, 둘 다 실패 시 502, 전날 예정 도착편 | 구현됨 |
+| 항공편 필터·정렬 | 단위 테스트 | 지금 − 30분, `from`, 변경 시각 기준, 편명·코드쉐어 검색, 터미널(인천만), 자정 직후, 정렬 | 구현됨 |
+| 항공편 API | `@WebMvcTest` | 파라미터 전달, `type` 누락 400, 잘못된 값 400, 없는 공항 404, 외부 오류 502 | 구현됨 |
 | 혼잡도 레벨 변환 | 단위 테스트 | 19·20·39·40·59·60분 경계값 | |
 | 외부 응답 파싱 | `MockRestServiceServer` | 실제 응답 JSON (인증키 가린 것)을 `src/test/resources/fixtures`에 저장 | |
-| 부분 실패 | `MockRestServiceServer` | T1 403 + T2 정상 | |
 
 ---
 
@@ -450,7 +454,6 @@ parking-fees:
 | 항목 | 초안 | 비고 |
 |---|---|---|
 | 응답 형식·프런트 호환 | 5장 | 프런트가 구버전 API를 그대로 쓰고 있다면 호환 여부를 정해야 함 |
-| 항공편 기본 시간 필터 | 지금 − 30분 이후 | 구버전은 "지금 + 10분 이후"만 보여줘서 막 출발한 편이 안 보였음 |
 | 인천 혼잡도 전체 레벨 | 운영 중 출국장 평균 대기시간 | 터미널별 전체 레벨도 줄지 |
 | 인천 주차장 상태 기준 | 미정 | 예: 점유율 90% 미만 원활, 98% 미만 혼잡, 그 이상 만차 |
 | 요금 변경 확인 기능 | 후순위 (6-3) | 1차 출시 포함 여부 |
@@ -466,15 +469,19 @@ parking-fees:
 | 2026-12-01 | CORS | 허용 출처만 설정에서 받고 쿠키는 허용하지 않음 |
 | 2026-12-01 | NPE 처리 | 500으로 응답, 입력 누락은 요청값 검증으로 400 |
 | 2026-12-01 | 404·405 형식 | `ErrorResponse`로 통일 |
+| 2026-12-01 | 지원 공항 목록 API | 두지 않음. `Airport` enum만 유지 |
+| 2026-12-01 | 구현 순서 | 메인 기능인 항공편부터 |
+| 2026-12-01 | 항공편 기본 시간 필터 | 지금 − 30분 이후 (`from`을 보내면 그 시각 이후) |
+| 2026-12-01 | 인천 도착의 전날 편 | 포함 (`searchDate=오늘`에 섞여 오는 전날 예정 편을 버리지 않음) |
 
 ---
 
 ## 11. 구현 순서
 
-1. ✅ 프로젝트 생성과 공통 기반: 공통 호출기, 예외·로그, 설정(API·CORS·캐시·Swagger), 공항 목록 API (2026-12-01)
-2. 주차요금 계산: 외부 API가 공휴일 하나뿐이고 검증 사례가 있어 먼저 완성
-3. 주차장 현황: 주차장 대응표(`parking-fees.yml`)를 2와 함께 씀
-4. 출국장 혼잡도
-5. 항공편 (코드쉐어 묶기, 부분 실패 처리)
+1. ✅ 프로젝트 생성과 공통 기반: 공통 호출기, 예외·로그, 설정(API·CORS·캐시·Swagger), 공항 모델 (2026-12-01)
+2. ✅ 항공편 (코드쉐어 묶기, 부분 실패 처리) (2026-12-01)
+3. 주차요금 계산
+4. 주차장 현황: 주차장 대응표(`parking-fees.yml`)를 3과 함께 씀
+5. 출국장 혼잡도
 6. 캐시 적용, Swagger 문서 정리
 7. (후순위) 요금 변경 확인, 배포
