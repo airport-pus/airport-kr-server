@@ -116,7 +116,8 @@ public enum Airport {
 | GET | `/api/airports/{airport}/flights` | 오늘 항공편 목록 | 구현됨 |
 | GET | `/api/airports/{airport}/congestion` | 출국장 혼잡도 | |
 | GET | `/api/airports/{airport}/parking-lots` | 주차장 현황 | |
-| POST | `/api/airports/{airport}/parking-fee` | 주차요금 계산 | |
+| POST | `/api/airports/{airport}/parking-fee` | 주차요금 계산 | 구현됨 |
+| GET | `/api/airports/{airport}/parking-fee/groups` | 요금표 목록 | 구현됨 |
 
 - 지원 공항 목록 API는 두지 않습니다(결정, 10장). 공항 코드는 `GMP`, `PUS`, `CJU`, `ICN`이고 인천만 터미널(`T1`, `T2`)이 있습니다.
 
@@ -266,8 +267,8 @@ public enum Airport {
 | 필드 | 필수 | 설명 |
 |---|---|---|
 | `feeGroupId` | O | 5-4 응답의 `feeGroupId`, 또는 요금표 목록(아래)의 ID |
-| `vehicleType` | O | `SMALL`, `LARGE`. 대형 요금이 없는 주차장(인천 단기·장기 등)에 `LARGE`를 보내면 400 |
-| `entryAt`, `exitAt` | O | 한국 시간 `yyyy-MM-ddTHH:mm`. `exitAt`이 `entryAt`보다 늦어야 함 |
+| `vehicleType` | O | `SMALL`, `LARGE`. 대형 요금이 없는 주차장(인천 단기·예약)에 `LARGE`를 보내면 400 |
+| `entryAt`, `exitAt` | O | 한국 시간 `yyyy-MM-ddTHH:mm` 또는 `yyyy-MM-ddTHH:mm:ss`. **`Z`·`+09:00` 같은 시간대 표기는 400**(그대로 읽으면 9시간 어긋나기 때문). 초는 버림. `exitAt`이 `entryAt`보다 늦고 90일 이내 |
 | `discount` | | 생략하면 `NONE` |
 
 - 필수 값 누락과 형식 오류는 요청값 검증(`@Valid`)으로 400을 돌려줍니다(8장).
@@ -289,17 +290,28 @@ public enum Airport {
 
 ```json
 {
+  "airport": "PUS",
+  "feeGroupId": "PUS-P1P2",
+  "feeGroupName": "P1, P2 여객주차장",
+  "vehicleType": "SMALL",
+  "entryAt": "2026-12-03T10:00:00",
+  "exitAt": "2026-12-04T20:00:00",
   "fee": 12500,
   "feeBeforeDiscount": 25000,
   "discount": "COMPACT_CAR",
   "discountRate": 50,
   "freeMinutes": 20,
+  "partial": false,
   "blocks": [
-    { "startAt": "2026-12-03T10:00", "endAt": "2026-12-04T10:00", "dayType": "WEEKDAY", "fee": 10000, "capped": true },
-    { "startAt": "2026-12-04T10:00", "endAt": "2026-12-04T20:00", "dayType": "HOLIDAY", "fee": 15000, "capped": true }
+    { "startAt": "2026-12-03T10:00:00", "endAt": "2026-12-04T10:00:00", "dayType": "WEEKDAY", "fee": 10000, "capped": true },
+    { "startAt": "2026-12-04T10:00:00", "endAt": "2026-12-04T20:00:00", "dayType": "HOLIDAY", "fee": 15000, "capped": true }
   ]
 }
 ```
+
+- `dayType`: `WEEKDAY`(월~목), `HOLIDAY`(금~일·공휴일), `ALL_DAYS`(인천)
+- `partial`: 공휴일 정보를 확인하지 못해 요일만으로 계산했으면 `true`
+- 무료 시간 이하이면 `fee`는 0이고 `blocks`는 빈 목록
 
 - 계산 규칙은 external-apis.md 3-5-2 "요금 계산 규칙 (확정)"을 그대로 구현합니다.
 - 요금표 목록은 `GET /api/airports/{airport}/parking-fee/groups`로 제공합니다(요금표 ID, 이름, 차종별 기본·추가·최대요금). 프런트가 요금 안내 화면을 만들 때 씁니다.
@@ -340,6 +352,10 @@ public enum Airport {
 - `@Cacheable(sync = true)`로, 캐시가 만료된 순간 요청이 몰려도 외부 API는 한 번만 부릅니다.
 - 캐시가 비었을 때 호출 수(1회 조회 기준): 김해 출발 약 6페이지(`/info` + 대응표), 인천 약 32페이지(T1·T2 × 기본·예정 기준 조회 × 약 8페이지).
 - 인천 API는 개발계정에서 하루 1,000건 제한이라, 캐시가 없으면 개발 중에도 한도에 걸릴 수 있습니다.
+- 공휴일(`HolidayService`)은 실패에 대비한 처리를 더 둡니다. 공휴일은 거의 바뀌지 않기 때문입니다.
+  - 새로 받지 못하면 전에 받은 그해 값을 계속 씁니다(캐시가 만료돼도).
+  - 실패하면 5분 동안은 다시 부르지 않습니다. 장애 중 요청마다 타임아웃·재시도(최대 약 20초)를 기다리지 않게 하기 위해서입니다.
+  - 전에 받은 값도 없으면 예외를 던지고, 주차요금은 요일만으로 계산합니다(`partial: true`).
 
 ### 6-3. 요금 변경 확인 (후순위)
 
@@ -358,7 +374,9 @@ spring:
   application:
     name: airport-kr
   config:
-    import: optional:file:.env[.properties]
+    import:
+      - optional:file:.env[.properties]
+      - classpath:parking-fees.yml   # 주차요금표 (없으면 시작 실패)
   jackson:
     time-zone: Asia/Seoul
 
@@ -375,25 +393,25 @@ spring:
 - `.env`는 로컬 개발용이고 git에 올라가지 않습니다. 운영 환경에서는 환경변수로 넣습니다.
 - CORS(`WebConfig`)는 허용 출처를 설정에서 읽고 쿠키는 허용하지 않습니다. 요청 방식과 헤더 허용은 구버전과 같습니다(결정, 10장).
 
-`parking-fees.yml` (주차요금표, 3-5·3-5-2 내용)
+`parking-fees.yml` (주차요금표, 3-5·3-5-2 내용, `ParkingFeeProperties`로 읽음)
 
 ```yaml
 parking-fees:
   groups:
-    PUS-P1P2:
+    - id: PUS-P1P2
       airport: PUS
       name: P1, P2 여객주차장
+      day-rule: WEEKDAY_HOLIDAY   # 월~목 / 금~일·공휴일 (인천은 ALL_DAYS)
       free-minutes: 20
-      day-type: WEEKDAY_HOLIDAY   # 월~목 / 금~일·공휴일 (인천은 FLAT)
       small: { base-minutes: 30, base-fee: 900,  unit-minutes: 10, unit-fee: 300, max-weekday: 10000, max-holiday: 15000 }
       large: { base-minutes: 30, base-fee: 1200, unit-minutes: 10, unit-fee: 400, max-weekday: 9000,  max-holiday: 13000 }
-  lots:
-    - { id: PUS-P1, airport: PUS, name: P1 여객주차장, fee-group: PUS-P1P2, source-name: "P1 여객주차장" }
-    - { id: PUS-P2, airport: PUS, name: P2 여객주차장, fee-group: PUS-P1P2, source-name: "P2 여객주차장" }
 ```
 
-- `source-name`은 외부 현황 API의 주차장 이름입니다. 인천은 `floor` 앞부분으로 분류합니다(3-6).
-- 인천 단기주차장은 기본 30분 이후 15분 단위인데 1시간당 요금 표기와 섞여 있으니, 요금표는 단위 요금(15분 600원)으로 입력합니다.
+- 요금표는 12개입니다(김포 3, 김해 2, 제주 3, 인천 4). 대형 요금이 없는 주차장은 `large`를 적지 않습니다.
+- 인천은 요일 구분이 없어 `max-weekday`와 `max-holiday`를 같은 값으로 적습니다.
+- 인천 화물(최초 45분 무료, 이후 15분마다 500원)은 `free-minutes: 45` + 기본 60분 500원 + 15분마다 500원으로 표현합니다.
+- **검증:** 직접 관리하는 값이라 오타·누락이 있으면 서버가 시작되지 않습니다. 0이나 빈 값이 들어가 무료로 계산되는 것을 막기 위해서입니다. `id`·`name`·`airport`·`day-rule`·`small` 필수, 요금과 시간은 양수, `id` 중복 불가.
+- 주차장 현황(4단계)에서 쓸 주차장 대응(`lots`, 3-6)은 그때 추가합니다.
 
 ---
 
@@ -412,12 +430,12 @@ parking-fees:
 
 | 상태 | 코드 | 상황 | 상태 |
 |---|---|---|---|
-| 400 | `INVALID_ARGUMENT` | 요청값 검증 실패, 본문 형식 오류, 출차가 입차보다 빠름 | 구현됨 |
+| 400 | `INVALID_ARGUMENT` | 요청값 검증 실패, 본문 형식 오류(시간대 표기가 붙은 시각 포함), 출차가 입차보다 빠르거나 같음, 주차 기간 90일 초과 | 구현됨 |
 | 400 | `TYPE_MISMATCH` | 파라미터 타입 불일치 | 구현됨 |
 | 400 | `NULL_VALUE` | 필수 파라미터 누락 | 구현됨 |
-| 400 | `VEHICLE_TYPE_NOT_SUPPORTED` | 대형 요금이 없는 주차장에 `LARGE` | 주차요금 구현 때 |
+| 400 | `VEHICLE_TYPE_NOT_SUPPORTED` | 대형 요금이 없는 주차장에 `LARGE` | 구현됨 |
 | 404 | `AIRPORT_NOT_FOUND` | 지원하지 않는 공항 코드 | 구현됨 |
-| 404 | `FEE_GROUP_NOT_FOUND` | 해당 공항에 없는 요금표 ID | 주차요금 구현 때 |
+| 404 | `FEE_GROUP_NOT_FOUND` | 해당 공항에 없는 요금표 ID | 구현됨 |
 | 404 | `NOT_FOUND` | 없는 경로 | 구현됨 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 요청 방식 | 구현됨 |
 | 500 | `SERVER_UNKNOWN` | 그 밖의 오류 (`NullPointerException` 포함) | 구현됨 |
@@ -439,7 +457,11 @@ parking-fees:
 |---|---|---|---|
 | 공통 호출기 | `MockRestServiceServer` | 인증키 인코딩, 목록 위치 차이, 오류 응답 3종, 페이지 처리 | 구현됨 |
 | 오류 처리·CORS | `@WebMvcTest`(테스트 전용 컨트롤러), 단위 테스트 | 404·405 형식, NPE → 500, 허용 출처만 통과 | 구현됨 |
-| 주차요금 계산 | 단위 테스트 | external-apis.md 3-5-2 "검증 사례" 표 (공식 계산기 결과) | |
+| 주차요금 계산 | 단위 테스트 | external-apis.md 3-5-2 "검증 사례"(한국공항공사 공식 계산기 결과) + 인천 약관·계산기 사례 | 구현됨 |
+| 주차요금 서비스 | 단위 테스트 | 요금표 찾기, 차종·기간 검증, 감면, 공휴일 실패 시 `partial`, 연말에 걸친 공휴일 조회 | 구현됨 |
+| 요금표 설정 | `@SpringJUnitConfig`, `ApplicationContextRunner` | 실제 `parking-fees.yml` 12개 요금표 × 차종의 무료+1분·평일·휴일 최대요금, 오타·누락·중복 id면 시작 실패 | 구현됨 |
+| 공휴일 | `MockRestServiceServer`, 캐시 테스트 | `_type=json`, `isHoliday=Y`만, 형식 오류도 외부 오류로, 실패 후 5분간 재호출 안 함, 전에 받은 값 사용, 같은 연도는 한 번만 호출 | 구현됨 |
+| 주차요금 API | `@WebMvcTest` | 요청 본문 전달, 필수값·잘못된 할인 400, 요금표 목록, 404 | 구현됨 |
 | 코드쉐어 묶기 | 단위 테스트 | 마스터에 붙이기, 마스터 없는 편 유지, 예정 시각이 다른 편 구분 | 구현됨 |
 | 항공편 출처별 변환 | `MockRestServiceServer` | 한국공항공사 출발·도착 변환, 자정 넘긴 지연, 코드쉐어 대응표 실패 시 `partial` / 인천 T1·T2 합치기, T1 403 시 `partial`, 둘 다 실패 시 502, 전날 예정 도착편 | 구현됨 |
 | 항공편 필터·정렬 | 단위 테스트 | 지금 − 30분, `from`, 변경 시각 기준, 편명·코드쉐어 검색, 터미널(인천만), 자정 직후, 정렬 | 구현됨 |
@@ -473,6 +495,11 @@ parking-fees:
 | 2026-12-01 | 구현 순서 | 메인 기능인 항공편부터 |
 | 2026-12-01 | 항공편 기본 시간 필터 | 지금 − 30분 이후 (`from`을 보내면 그 시각 이후) |
 | 2026-12-01 | 인천 도착의 전날 편 | 포함 (`searchDate=오늘`에 섞여 오는 전날 예정 편을 버리지 않음) |
+| 2026-12-02 | 주차요금: 공휴일 정보를 못 받았을 때 | 요일(월~목 / 금~일)만으로 계산하고 응답에 `partial: true` |
+| 2026-12-02 | 주차요금: 최대 주차 기간 | 90일 초과는 400. 출차가 입차보다 빠르거나 같으면 400. 미래·과거 날짜는 허용 |
+| 2026-12-02 | 주차요금: 주차장 지정 | 요금표 ID(`feeGroupId`) + 요금표 목록 API. 주차장 현황 응답에 각 주차장의 `feeGroupId`를 넣어 연결 |
+| 2026-12-02 | 주차요금: 인천 둘째 24시간 구간 | 김포·김해·제주와 같은 규칙(기본요금 없이 단위요금). 인천 계산기 코드로 확인 (external-apis.md 3-5) |
+| 2026-12-02 | 주차요금: 인천 장기주차장 대형 | 계산 가능 (30분마다 1,200원, 하루 최대 12,000원). 약관 별표1 기준 |
 
 ---
 
@@ -480,7 +507,7 @@ parking-fees:
 
 1. ✅ 프로젝트 생성과 공통 기반: 공통 호출기, 예외·로그, 설정(API·CORS·캐시·Swagger), 공항 모델 (2026-12-01)
 2. ✅ 항공편 (코드쉐어 묶기, 부분 실패 처리) (2026-12-01)
-3. 주차요금 계산
+3. ✅ 주차요금 계산 (2026-12-02)
 4. 주차장 현황: 주차장 대응표(`parking-fees.yml`)를 3과 함께 씀
 5. 출국장 혼잡도
 6. 캐시 적용, Swagger 문서 정리
