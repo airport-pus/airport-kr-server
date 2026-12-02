@@ -1,0 +1,102 @@
+# 주차요금표 (직접 관리)
+# 출처: 각 공항 공식 홈페이지 주차요금, 인천공항 주차장 이용 약관 별표1, 공식 계산기 (docs/external-apis.md 3-5, 3-5-2)
+# 소형/대형: 기본 시간(분)·기본요금, 추가 단위(분)·단위요금, 하루 최대(평일/휴일). 인천은 요일 구분이 없어 평일=휴일.
+# 김포·김해·제주의 평일은 월~목, 휴일은 금~일과 법정공휴일.
+
+parking-fees:
+  groups:
+    - id: GMP-DOMESTIC
+      airport: GMP
+      name: 국내선 제1·제2주차장
+      day-rule: WEEKDAY_HOLIDAY
+      free-minutes: 10
+      small: { base-minutes: 30, base-fee: 1000, unit-minutes: 15, unit-fee: 500, max-weekday: 20000, max-holiday: 30000 }
+      large: { base-minutes: 30, base-fee: 1200, unit-minutes: 10, unit-fee: 400, max-weekday: 40000, max-holiday: 40000 }
+
+    - id: GMP-INTERNATIONAL
+      airport: GMP
+      name: 국제선 주차장 (지하·주차빌딩)
+      day-rule: WEEKDAY_HOLIDAY
+      free-minutes: 10
+      small: { base-minutes: 30, base-fee: 1000, unit-minutes: 15, unit-fee: 500, max-weekday: 20000, max-holiday: 30000 }
+      large: { base-minutes: 30, base-fee: 1200, unit-minutes: 10, unit-fee: 400, max-weekday: 40000, max-holiday: 40000 }
+
+    - id: GMP-CARGO
+      airport: GMP
+      name: 화물청사 주차장
+      day-rule: WEEKDAY_HOLIDAY
+      free-minutes: 10
+      small: { base-minutes: 30, base-fee: 1000, unit-minutes: 15, unit-fee: 500, max-weekday: 12000, max-holiday: 18000 }
+      large: { base-minutes: 30, base-fee: 1200, unit-minutes: 10, unit-fee: 400, max-weekday: 40000, max-holiday: 40000 }
+
+    - id: PUS-P1P2
+      airport: PUS
+      name: P1, P2 여객주차장
+      day-rule: WEEKDAY_HOLIDAY
+      free-minutes: 20
+      small: { base-minutes: 30, base-fee: 900, unit-minutes: 10, unit-fee: 300, max-weekday: 10000, max-holiday: 15000 }
+      large: { base-minutes: 30, base-fee: 1200, unit-minutes: 10, unit-fee: 400, max-weekday: 9000, max-holiday: 13000 }
+
+    - id: PUS-P3
+      airport: PUS
+      name: P3 여객(화물)주차장
+      day-rule: WEEKDAY_HOLIDAY
+      free-minutes: 20
+      small: { base-minutes: 30, base-fee: 900, unit-minutes: 10, unit-fee: 300, max-weekday: 7000, max-holiday: 10000 }
+      large: { base-minutes: 30, base-fee: 1200, unit-minutes: 10, unit-fee: 400, max-weekday: 5000, max-holiday: 7000 }
+
+    - id: CJU-P1
+      airport: CJU
+      name: P1주차장
+      day-rule: WEEKDAY_HOLIDAY
+      free-minutes: 10
+      small: { base-minutes: 30, base-fee: 600, unit-minutes: 10, unit-fee: 200, max-weekday: 10000, max-holiday: 15000 }
+      large: { base-minutes: 30, base-fee: 800, unit-minutes: 15, unit-fee: 400, max-weekday: 16000, max-holiday: 24000 }
+
+    - id: CJU-CARGO
+      airport: CJU
+      name: 국내화물주차장
+      day-rule: WEEKDAY_HOLIDAY
+      free-minutes: 15
+      small: { base-minutes: 30, base-fee: 600, unit-minutes: 10, unit-fee: 200, max-weekday: 10000, max-holiday: 15000 }
+      large: { base-minutes: 30, base-fee: 800, unit-minutes: 15, unit-fee: 400, max-weekday: 16000, max-holiday: 24000 }
+
+    # 2025-09-01부터 하루 최대요금 10% 할인 적용 값
+    - id: CJU-P2
+      airport: CJU
+      name: P2 장기주차장
+      day-rule: WEEKDAY_HOLIDAY
+      free-minutes: 10
+      small: { base-minutes: 30, base-fee: 600, unit-minutes: 10, unit-fee: 200, max-weekday: 9000, max-holiday: 13500 }
+      large: { base-minutes: 30, base-fee: 800, unit-minutes: 15, unit-fee: 400, max-weekday: 14400, max-holiday: 21600 }
+
+    - id: ICN-SHORT
+      airport: ICN
+      name: 단기주차장
+      day-rule: ALL_DAYS
+      free-minutes: 10
+      small: { base-minutes: 30, base-fee: 1200, unit-minutes: 15, unit-fee: 600, max-weekday: 24000, max-holiday: 24000 }
+
+    - id: ICN-LONG
+      airport: ICN
+      name: 장기주차장
+      day-rule: ALL_DAYS
+      free-minutes: 10
+      small: { base-minutes: 60, base-fee: 1000, unit-minutes: 60, unit-fee: 1000, max-weekday: 9000, max-holiday: 9000 }
+      large: { base-minutes: 30, base-fee: 1200, unit-minutes: 30, unit-fee: 1200, max-weekday: 12000, max-holiday: 12000 }
+
+    - id: ICN-RESERVED
+      airport: ICN
+      name: 예약주차장
+      day-rule: ALL_DAYS
+      free-minutes: 10
+      small: { base-minutes: 60, base-fee: 1000, unit-minutes: 60, unit-fee: 1000, max-weekday: 9000, max-holiday: 9000 }
+
+    # 최초 45분 무료, 이후 15분마다 500원 = 기본 60분 500원 + 15분마다 500원 + 무료 45분
+    - id: ICN-CARGO
+      airport: ICN
+      name: 화물터미널 주차장
+      day-rule: ALL_DAYS
+      free-minutes: 45
+      small: { base-minutes: 60, base-fee: 500, unit-minutes: 15, unit-fee: 500, max-weekday: 10000, max-holiday: 10000 }
+      large: { base-minutes: 60, base-fee: 600, unit-minutes: 15, unit-fee: 600, max-weekday: 12000, max-holiday: 12000 }
