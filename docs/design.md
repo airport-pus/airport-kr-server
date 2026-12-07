@@ -65,7 +65,7 @@ com.airportkr
     │   └── presentation    FlightController, dto/FlightResponse ...
     ├── congestion
     │   ├── service         CongestionService, KacCongestionService, IiacCongestionService, dto/(외부 응답)
-    │   └── presentation    CongestionController, dto/CongestionResponse
+    │   └── presentation    CongestionController, dto/CongestionResponse, dto/value/CongestionLevel
     ├── parking
     │   ├── exception       FeeGroupNotFoundException, VehicleTypeNotSupportedException, InvalidParkingPeriodException
     │   ├── service         ParkingLotService, KacParkingLotService, IiacParkingLotService, ParkingFeeService, ParkingFeeCalculator, dto/(외부 응답)
@@ -114,7 +114,7 @@ public enum Airport {
 | 메서드 | 경로 | 설명 | 상태 |
 |---|---|---|---|
 | GET | `/api/airports/{airport}/flights` | 오늘 항공편 목록 | 구현됨 |
-| GET | `/api/airports/{airport}/congestion` | 출국장 혼잡도 | |
+| GET | `/api/airports/{airport}/congestion` | 출국장 혼잡도 | 구현됨 |
 | GET | `/api/airports/{airport}/parking-lots` | 주차장 현황 | 구현됨 |
 | POST | `/api/airports/{airport}/parking-fee` | 주차요금 계산 | 구현됨 |
 | GET | `/api/airports/{airport}/parking-fee/groups` | 요금표 목록 | 구현됨 |
@@ -205,18 +205,36 @@ public enum Airport {
 ```json
 {
   "airport": "ICN",
-  "updatedAt": "2026-12-01T14:30:00",
-  "overall": { "level": 2, "label": "보통" },
+  "updatedAt": "2026-12-07T21:08:09",
+  "partial": false,
+  "overall": { "level": 2, "label": "보통", "waitMinutes": 25 },
+  "terminals": [
+    { "terminal": "T1", "level": 2, "label": "보통", "waitMinutes": 25 },
+    { "terminal": "T2", "level": 1, "label": "원활", "waitMinutes": 6 }
+  ],
   "areas": [
-    { "id": "T1-DG1_E", "name": "1번 출국장 동편", "terminal": "T1",
-      "level": 2, "label": "보통", "waitMinutes": 25, "waitingCount": 130 }
+    { "id": "T1-DG3_W", "name": "출국장 3 서편", "terminal": "T1", "level": 3, "label": "혼잡",
+      "waitMinutes": 42, "waitingCount": 209, "operatingHours": "00:00~24:00" },
+    { "id": "T1-DG2_E", "name": "출국장 2 동편", "terminal": "T1", "level": 0, "label": "미운영",
+      "waitMinutes": null, "waitingCount": null, "operatingHours": "06:00~19:00" }
   ]
 }
 ```
 
-- 레벨: 0 미운영, 1 원활, 2 보통, 3 혼잡, 4 매우혼잡 (2-3)
-- 한국공항공사 공항의 `areas`는 3구간입니다(`SECTION_1` 체크인→신분확인, `SECTION_2` 신분확인→보안검색, `SECTION_3` 보안검색→탑승). `waitMinutes`, `waitingCount`는 `null`입니다.
-- 인천 `overall`은 운영 중인 출국장 평균 대기시간을 변환한 값입니다(초안, 2-3). 인천은 터미널별 `overall`도 필요할 수 있어 구현 때 정합니다.
+- 레벨: 0 미운영, 1 원활, 2 보통, 3 혼잡, 4 매우혼잡 (external-apis.md 2-3). `label`은 레벨 이름입니다.
+- **김포·김해·제주** (국내선 출국장 기준)
+  - `areas`는 3구간입니다: `SECTION_1` 체크인 → 신분확인, `SECTION_2` 신분확인 → 보안검색, `SECTION_3` 보안검색 → 탑승. `terminal`·`waitMinutes`·`waitingCount`·`operatingHours`는 `null`입니다.
+  - `overall`은 API의 전체 레벨(`CGDR_ALL_LVL`)이고 `waitMinutes`는 `null`, `terminals`는 `null`입니다.
+  - 응답에 해당 공항 행이 없으면 `overall` 레벨 0, `areas` 빈 목록입니다.
+  - `updatedAt`은 처리 시각(`PRC_HR`, `HH:mm`)에 오늘 날짜를 붙인 값입니다. 처리 시각이 지금보다 10분 넘게 늦으면(자정 직후) 전날로 봅니다.
+- **인천**
+  - `areas`는 출국장(T1 12곳, T2 8곳)입니다. 이름은 공식 홈페이지 표기를 따릅니다(T1 `DG3_E` → 출국장 3 동편, `W` → 서편 / T2 `DG1_A` → 출국장 1 A).
+  - **운영 여부:** 운영시간(`operatingHours`) 범위 안이고 대기시간이 있을 때만 운영 중입니다. 운영시간이 비었거나 범위 밖이면 레벨 0이고 `waitMinutes`·`waitingCount`는 `null`입니다(결정, 10장). 운영이 끝난 출국장도 API가 대기시간(3~7분)을 계속 보내기 때문입니다(external-apis.md 2-2).
+  - 운영 중인 출국장은 대기시간을 20·40·60분 기준으로 레벨을 매깁니다.
+  - `terminals`: 터미널별로 운영 중인 출국장의 평균 대기시간(반올림)을 같은 기준으로 바꿉니다. 모두 미운영이면 레벨 0, `waitMinutes` `null`입니다.
+  - `overall`: 두 터미널 중 레벨이 높은 쪽(같으면 대기시간이 긴 쪽)의 값입니다(결정, 10장). 한쪽 터미널이 혼잡하면 공항 전체에 드러나게 하기 위해서입니다.
+  - `updatedAt`은 출국장 `occurtime` 중 가장 최근 값입니다.
+  - T1·T2 중 한쪽만 실패하면 남은 쪽만 돌려주고 `partial: true`, 둘 다 실패하면 502(시간 초과가 있으면 504)입니다.
 
 ### 5-4. 주차장 현황
 
@@ -351,7 +369,7 @@ public enum Airport {
 |---|---|---|---|---|
 | 항공편 | `flights` | 공항 + 출발/도착 + 날짜 (인천은 T1·T2를 합쳐 저장, 터미널 필터는 캐시 뒤에서) | 60초 | 원본이 1분 단위 갱신, 한 요청에 여러 페이지 호출 |
 | 한국공항공사 코드쉐어 대응표 | `kacCodeshare` | 공항 + 출발/도착 + 날짜 | 5분 | 편성 변경이 드묾 |
-| 혼잡도 | `congestion` | 공항 | 60초 | 원본 1분 단위 갱신 |
+| 혼잡도 | `congestion` | `KAC`(한 번 호출로 김포·김해·제주를 함께 받음) / `ICN` | 60초 | 원본 1분 단위 갱신 |
 | 주차장 현황 | `parkingStatus` | 공항 | 60초 | 원본 1분 단위 갱신 |
 | 공휴일 | `holidays` | 연도 | 24시간 | 연 단위 데이터 |
 
@@ -486,7 +504,9 @@ parking-fees:
 | 주차장 현황 서비스 | 단위 테스트 | 대응표 순서·ID·요금표·터미널, API 상태 우선, 점유율 계산, 남은 면수 0 하한, 대응표에 없는 주차장 | 구현됨 |
 | 주차장 대응표 설정 | `@SpringJUnitConfig`, `ApplicationContextRunner` | 2026-12-02 현황 API의 이름 30개가 모두 대응표에 있음, 없는 요금표·다른 공항 요금표·중복 id·터미널 불일치면 시작 실패 | 구현됨 |
 | 주차장 현황 캐시·API | 캐시 테스트, `@WebMvcTest` | 같은 공항은 한 번만 호출, 응답 형식, 404, 502 | 구현됨 |
-| 혼잡도 레벨 변환 | 단위 테스트 | 19·20·39·40·59·60분 경계값 | |
+| 혼잡도 레벨 변환 | 단위 테스트 | 19·20·39·40·59·60분 경계값, 한국공항공사 실수 레벨·범위 밖 값 | 구현됨 |
+| 혼잡도 출처별 변환 | `MockRestServiceServer`, 단위 테스트 | 2026-12-07 실제 응답: 한국공항공사 3구간·공항 행 없음·자정 직후 처리 시각 / 인천 운영시간 판정(경계, 24:00, 자정 넘는 범위, 빈 값), 출국장 이름, 터미널 평균, 높은 터미널, T1 실패 시 `partial`, 둘 다 실패 시 예외 | 구현됨 |
+| 혼잡도 서비스·캐시·API | 단위 테스트, 캐시 테스트, `@WebMvcTest` | 운영기관별 분기, 한국공항공사는 공항이 달라도 한 번만 호출, 응답 형식, 404, 502 | 구현됨 |
 | 외부 응답 파싱 | `MockRestServiceServer` | 실제 응답 JSON (인증키 가린 것)을 `src/test/resources/fixtures`에 저장 | |
 
 ---
@@ -496,7 +516,6 @@ parking-fees:
 | 항목 | 초안 | 비고 |
 |---|---|---|
 | 응답 형식·프런트 호환 | 5장 | 프런트가 구버전 API를 그대로 쓰고 있다면 호환 여부를 정해야 함 |
-| 인천 혼잡도 전체 레벨 | 운영 중 출국장 평균 대기시간 | 터미널별 전체 레벨도 줄지 |
 | 요금 변경 확인 기능 | 후순위 (6-3) | 1차 출시 포함 여부 |
 
 **결정 기록**
@@ -520,6 +539,9 @@ parking-fees:
 | 2026-12-02 | 주차요금: 인천 둘째 24시간 구간 | 김포·김해·제주와 같은 규칙(기본요금 없이 단위요금). 인천 계산기 코드로 확인 (external-apis.md 3-5) |
 | 2026-12-02 | 주차요금: 인천 장기주차장 대형 | 계산 가능 (30분마다 1,200원, 하루 최대 12,000원). 약관 별표1 기준 |
 | 2026-12-02 | 인천 주차장 상태 기준 | 점유율 90% 미만 원활, 98% 미만 혼잡, 그 이상 만차 |
+| 2026-12-07 | 인천 출국장 운영 여부 | 운영시간 범위 안일 때만 운영. 운영시간이 비었거나 범위 밖이면 미운영(레벨 0) |
+| 2026-12-07 | 인천 혼잡도 전체 레벨 | 터미널별 레벨(운영 중 출국장 평균 대기시간)을 두고, 공항 전체는 두 터미널 중 높은 레벨 |
+| 2026-12-07 | 혼잡도 응답 형식 | `terminals`(인천만), 출국장별 `operatingHours` 추가 |
 
 ---
 
@@ -529,6 +551,6 @@ parking-fees:
 2. ✅ 항공편 (코드쉐어 묶기, 부분 실패 처리) (2026-12-01)
 3. ✅ 주차요금 계산 (2026-12-02)
 4. ✅ 주차장 현황: 주차장 대응표(`parking-fees.yml` `lots`)로 요금표와 연결 (2026-12-02)
-5. 출국장 혼잡도
+5. ✅ 출국장 혼잡도 (2026-12-07)
 6. 캐시 적용, Swagger 문서 정리
 7. (후순위) 요금 변경 확인, 배포
