@@ -17,7 +17,7 @@ public record CongestionResponse(
     @Schema(description = "구역별 혼잡도 (김포·김해·제주는 3구간, 인천은 출국장)") List<Area> areas
 ) {
 
-  @Schema(description = "전체 혼잡도")
+  @Schema(name = "CongestionOverall", description = "전체 혼잡도")
   public record Overall(
       @Schema(description = "레벨 (0 미운영, 1 원활, 2 보통, 3 혼잡, 4 매우혼잡)", example = "1") int level,
       @Schema(description = "레벨 이름", example = "원활") String label,
@@ -29,7 +29,7 @@ public record CongestionResponse(
     }
   }
 
-  @Schema(description = "터미널 혼잡도")
+  @Schema(name = "CongestionTerminal", description = "터미널 혼잡도")
   public record TerminalCongestion(
       @Schema(description = "터미널", example = "T1") Terminal terminal,
       @Schema(description = "레벨 (운영 중인 출국장 평균 대기시간 기준)", example = "1") int level,
@@ -42,7 +42,7 @@ public record CongestionResponse(
     }
   }
 
-  @Schema(description = "구역 혼잡도")
+  @Schema(name = "CongestionArea", description = "구역 혼잡도")
   public record Area(
       @Schema(description = "구역 ID", example = "T1-DG3_E") String id,
       @Schema(description = "구역 이름", example = "출국장 3 동편") String name,

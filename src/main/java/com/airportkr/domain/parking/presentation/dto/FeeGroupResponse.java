@@ -14,7 +14,7 @@ public record FeeGroupResponse(
     @Schema(description = "대형 요금 (없으면 null)") Rate large
 ) {
 
-  @Schema(description = "차종별 요금")
+  @Schema(name = "FeeRate", description = "차종별 요금")
   public record Rate(
       @Schema(description = "기본 시간 (분)", example = "30") int baseMinutes,
       @Schema(description = "기본요금 (원)", example = "900") int baseFee,

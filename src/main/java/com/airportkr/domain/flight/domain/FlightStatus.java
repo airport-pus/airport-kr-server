@@ -2,52 +2,40 @@ package com.airportkr.domain.flight.domain;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
-@Schema(description = "운항상태 (원문은 statusLabel)")
+@Schema(enumAsRef = true, description = """
+      운항상태 (원문은 statusLabel)
+
+      - `SCHEDULED`: 예정 (상태 없음)
+      - `CHECK_IN`: 수속중
+      - `CHECK_IN_CLOSING`: 마감예정
+      - `CHECK_IN_CLOSED`: 수속마감
+      - `BOARDING_SOON`: 탑승준비, 탑승장 입장
+      - `BOARDING`: 탑승중
+      - `BOARDING_CLOSED`: 탑승마감
+      - `GATE_CHANGED`: 탑승구 변경, 게이트변경
+      - `DEPARTED`: 출발
+      - `ARRIVED`: 도착
+      - `LANDED`: 착륙
+      - `DELAYED`: 지연
+      - `CANCELLED`: 결항, 사전결항
+      - `DIVERTED`: 회항
+      - `OTHER`: 그 밖의 상태""")
 public enum FlightStatus {
 
-  @Schema(description = "예정 (상태 없음)")
   SCHEDULED,
-
-  @Schema(description = "수속중")
   CHECK_IN,
-
-  @Schema(description = "마감예정")
   CHECK_IN_CLOSING,
-
-  @Schema(description = "수속마감")
   CHECK_IN_CLOSED,
-
-  @Schema(description = "탑승준비, 탑승장 입장")
   BOARDING_SOON,
-
-  @Schema(description = "탑승중")
   BOARDING,
-
-  @Schema(description = "탑승마감")
   BOARDING_CLOSED,
-
-  @Schema(description = "탑승구 변경, 게이트변경")
   GATE_CHANGED,
-
-  @Schema(description = "출발")
   DEPARTED,
-
-  @Schema(description = "도착")
   ARRIVED,
-
-  @Schema(description = "착륙")
   LANDED,
-
-  @Schema(description = "지연")
   DELAYED,
-
-  @Schema(description = "결항, 사전결항")
   CANCELLED,
-
-  @Schema(description = "회항")
   DIVERTED,
-
-  @Schema(description = "그 밖의 상태")
   OTHER;
 
   public static FlightStatus from(String label) {

@@ -26,7 +26,7 @@ public record ParkingFeeResponse(
     @Schema(description = "24시간 구간별 내역 (무료면 빈 목록)") List<Block> blocks
 ) {
 
-  @Schema(description = "24시간 구간")
+  @Schema(name = "ParkingFeeBlock", description = "24시간 구간")
   public record Block(
       @Schema(description = "구간 시작", example = "2026-12-03T10:00:00") LocalDateTime startAt,
       @Schema(description = "구간 끝", example = "2026-12-04T10:00:00") LocalDateTime endAt,

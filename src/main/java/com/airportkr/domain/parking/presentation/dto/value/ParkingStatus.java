@@ -6,16 +6,16 @@ import lombok.Getter;
 import java.util.Optional;
 
 @Getter
-@Schema(description = "주차장 혼잡 상태")
+@Schema(enumAsRef = true, description = """
+      주차장 혼잡 상태
+
+      - `SMOOTH`: 원활
+      - `CONGESTED`: 혼잡
+      - `FULL`: 만차""")
 public enum ParkingStatus {
 
-  @Schema(description = "원활")
   SMOOTH("원활"),
-
-  @Schema(description = "혼잡")
   CONGESTED("혼잡"),
-
-  @Schema(description = "만차")
   FULL("만차");
 
   // 인천은 API에 상태가 없어 점유율로 정한다 (docs/design.md 5-4)

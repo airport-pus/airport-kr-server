@@ -25,7 +25,7 @@ public record FlightResponse(
     @Schema(description = "터미널 (인천만)", example = "T1") Terminal terminal
 ) {
 
-  @Schema(description = "공항")
+  @Schema(name = "FlightPlace", description = "공항")
   public record Place(
       @Schema(description = "공항 코드", example = "PUS") String code,
       @Schema(description = "공항 이름", example = "부산/김해") String name

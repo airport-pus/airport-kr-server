@@ -8,19 +8,18 @@ import java.util.List;
 import java.util.Locale;
 
 @Getter
-@Schema(description = "지원 공항 (IATA 코드)")
+@Schema(enumAsRef = true, description = """
+      지원 공항 (IATA 코드)
+
+      - `GMP`: 김포국제공항
+      - `PUS`: 김해국제공항
+      - `CJU`: 제주국제공항
+      - `ICN`: 인천국제공항""")
 public enum Airport {
 
-  @Schema(description = "김포국제공항")
   GMP("김포국제공항", "Gimpo", Operator.KAC, List.of()),
-
-  @Schema(description = "김해국제공항")
   PUS("김해국제공항", "Gimhae", Operator.KAC, List.of()),
-
-  @Schema(description = "제주국제공항")
   CJU("제주국제공항", "Jeju", Operator.KAC, List.of()),
-
-  @Schema(description = "인천국제공항")
   ICN("인천국제공항", "Incheon", Operator.IIAC, List.of(Terminal.T1, Terminal.T2));
 
   private final String nameKo;
