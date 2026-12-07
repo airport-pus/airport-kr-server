@@ -156,6 +156,7 @@ public enum Airport {
       "estimatedAt": "2026-12-01T15:10:00",
       "status": "DELAYED",
       "statusLabel": "지연",
+      "statusText": "지연",
       "gate": "3",
       "terminal": null
     }
@@ -172,25 +173,27 @@ public enum Airport {
 
 **운항상태 정규화** (`status`)
 
-| 값 | 원본 (`rmkKor` / `remark`) |
-|---|---|
-| `SCHEDULED` | 빈 값 |
-| `CHECK_IN` | 수속중 |
-| `CHECK_IN_CLOSING` | 마감예정 |
-| `CHECK_IN_CLOSED` | 수속마감 |
-| `BOARDING_SOON` | 탑승준비, 탑승장 입장 |
-| `BOARDING` | 탑승중 |
-| `BOARDING_CLOSED` | 탑승마감 |
-| `GATE_CHANGED` | 탑승구 변경 |
-| `DEPARTED` | 출발 |
-| `ARRIVED` | 도착 |
-| `LANDED` | 착륙 |
-| `DELAYED` | 지연 |
-| `CANCELLED` | 결항, 사전결항 |
-| `DIVERTED` | 회항 |
-| `OTHER` | 그 밖의 값 (원문은 `statusLabel`에 그대로) |
+| 값 | 이름 (`statusLabel`) | 원본 (`rmkKor` / `remark`) |
+|---|---|---|
+| `SCHEDULED` | 예정 | 빈 값 |
+| `CHECK_IN` | 수속중 | 수속중 |
+| `CHECK_IN_CLOSING` | 마감예정 | 마감예정 |
+| `CHECK_IN_CLOSED` | 수속마감 | 수속마감 |
+| `BOARDING_SOON` | 탑승준비 | 탑승준비, 탑승장 입장 |
+| `BOARDING` | 탑승중 | 탑승중 |
+| `BOARDING_CLOSED` | 탑승마감 | 탑승마감 |
+| `GATE_CHANGED` | 탑승구 변경 | 탑승구 변경, 게이트변경 |
+| `DEPARTED` | 출발 | 출발 |
+| `ARRIVED` | 도착 | 도착 |
+| `LANDED` | 착륙 | 착륙 |
+| `DELAYED` | 지연 | 지연 |
+| `CANCELLED` | 결항 | 결항, 사전결항 |
+| `DIVERTED` | 회항 | 회항 |
+| `OTHER` | 원문 그대로 | 그 밖의 값 |
 
-- `statusLabel`에는 원문을 그대로 넣습니다. 새 상태 값이 생겨도 화면에는 원문이 보입니다.
+- `statusLabel`은 화면에 보일 이름입니다. 공항마다 원문이 달라도(`탑승구 변경` / `게이트변경`) 같은 이름으로 줍니다.
+  - 모르는 상태(`OTHER`)는 새 값이 생겨도 화면에 보이도록 원문을 그대로 이름으로 씁니다.
+- `statusText`는 공항이 보낸 원문입니다. 비어 있으면 `null`입니다.
 - 원문은 공백을 모두 빼고 비교합니다(`탑승장 입장`, `탑승구 변경`처럼 띄어쓰기가 섞여 옴).
 - 수속·탑승 단계 값(`CHECK_IN` ~ `GATE_CHANGED`)은 2026-12-01 실제 데이터에서 확인한 원문으로 추가했습니다(김해·제주·인천).
 
@@ -505,6 +508,7 @@ parking-fees:
 | 요금표 설정 | `@SpringJUnitConfig`, `ApplicationContextRunner` | 실제 `parking-fees.yml` 12개 요금표 × 차종의 무료+1분·평일·휴일 최대요금, 오타·누락·중복 id면 시작 실패 | 구현됨 |
 | 공휴일 | `MockRestServiceServer`, 캐시 테스트 | `_type=json`, `isHoliday=Y`만, 형식 오류도 외부 오류로, 실패 후 5분간 재호출 안 함, 전에 받은 값 사용, 같은 연도는 한 번만 호출 | 구현됨 |
 | 주차요금 API | `@WebMvcTest` | 요청 본문 전달, 필수값·잘못된 할인 400, 요금표 목록, 404 | 구현됨 |
+| 항공편 운항상태 이름 | 단위 테스트 | 원문이 달라도 같은 이름, 모르는 상태는 원문, 빈 원문은 `null` | 구현됨 |
 | 코드쉐어 묶기 | 단위 테스트 | 마스터에 붙이기, 마스터 없는 편 유지, 예정 시각이 다른 편 구분 | 구현됨 |
 | 항공편 출처별 변환 | `MockRestServiceServer` | 한국공항공사 출발·도착 변환, 자정 넘긴 지연, 코드쉐어 대응표 실패 시 `partial` / 인천 T1·T2 합치기, T1 403 시 `partial`, 둘 다 실패 시 502, 전날 예정 도착편 | 구현됨 |
 | 항공편 필터·정렬 | 단위 테스트 | 지금 − 30분, `from`, 변경 시각 기준, 편명·코드쉐어 검색, 터미널(인천만), 자정 직후, 정렬 | 구현됨 |
@@ -555,6 +559,7 @@ parking-fees:
 | 2026-12-07 | API 문서: enum 값 설명 | enum 위 설명 한곳에 모음 (`enumAsRef`), 값마다 붙이던 `@Schema` 제거 |
 | 2026-12-07 | API 문서: 오류 응답 | `SwaggerConfig`에서 API별로 일괄 추가. 컨트롤러 어노테이션은 늘리지 않음 |
 | 2026-12-07 | 외부 API 실패 시 | 같은 요청은 30초 동안 다시 부르지 않고 바로 오류 응답 |
+| 2026-12-07 | 항공편 운항상태 이름 | `statusLabel`은 정해진 이름(공항과 상관없이 같음), 원문은 `statusText`로 분리 |
 
 ---
 
