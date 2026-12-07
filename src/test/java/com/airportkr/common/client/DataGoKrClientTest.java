@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.hamcrest.Matchers.startsWith;
 
 import com.airportkr.common.config.ApiProperties;
 import com.airportkr.common.exception.ExternalApiException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.RequestMatcher;
 import org.springframework.web.client.RestClient;
@@ -217,6 +220,47 @@ class DataGoKrClientTest {
             JsonMapper.builder().build());
 
     assertThatThrownBy(() -> noKey.getPage("/x", Map.of())).isInstanceOf(ExternalApiException.class);
+  }
+
+
+  @Test
+  void 실패한_요청은_30초_동안_다시_부르지_않고_바로_실패한다() {
+    server.expect(ExpectedCount.once(), requestTo(startsWith(BASE)))
+        .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.TEXT_PLAIN).body("Forbidden"));
+
+    assertThatThrownBy(() -> client.getPage("/x", Map.of("a", 1, "b", 2))).isInstanceOf(ExternalApiException.class);
+    assertThatThrownBy(() -> client.getPage("/x", Map.of("b", 2, "a", 1)))
+        .isInstanceOfSatisfying(
+            ExternalApiException.class,
+            e -> {
+              assertThat(e.getErrorCode()).isEqualTo("EXTERNAL_API_ERROR");
+              assertThat(e.getDetail()).startsWith("최근 실패 재사용: HTTP 403");
+              assertThat(e.getSource()).isEqualTo("/x");
+            });
+    server.verify();
+  }
+
+  @Test
+  void 파라미터가_다르면_실패와_상관없이_부른다() {
+    server.expect(requestTo(startsWith(BASE)))
+        .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.TEXT_PLAIN).body("Forbidden"));
+    server.expect(requestTo(startsWith(BASE))).andRespond(withSuccess(page(1, 1), MediaType.APPLICATION_JSON));
+
+    assertThatThrownBy(() -> client.getPage("/x", Map.of("a", 1))).isInstanceOf(ExternalApiException.class);
+    assertThat(client.getPage("/x", Map.of("a", 2)).items()).hasSize(1);
+    server.verify();
+  }
+
+  @Test
+  void 시간_초과도_기억해_504로_바로_실패한다() {
+    server.expect(ExpectedCount.twice(), requestTo(startsWith(BASE)))
+        .andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+    assertThatThrownBy(() -> client.getPage("/x", Map.of()))
+        .isInstanceOfSatisfying(ExternalApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT));
+    assertThatThrownBy(() -> client.getPage("/x", Map.of()))
+        .isInstanceOfSatisfying(ExternalApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT));
+    server.verify();
   }
 
   private static String page(int size, int total) {

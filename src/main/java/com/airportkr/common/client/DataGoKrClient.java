@@ -2,6 +2,8 @@ package com.airportkr.common.client;
 
 import com.airportkr.common.config.ApiProperties;
 import com.airportkr.common.exception.ExternalApiException;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -16,11 +18,13 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,10 +38,16 @@ public class DataGoKrClient {
   public static final int MAX_PAGE_SIZE = 100;
   private static final int MAX_PAGES = 50;
   private static final Pattern XML_ERROR_MESSAGE = Pattern.compile("<(?:errMsg|returnAuthMsg|resultMsg)>([^<]*)</");
+  // 실패한 요청은 이 시간 동안 다시 부르지 않고 같은 오류로 바로 실패한다 (장애 중 요청마다 타임아웃·재시도를 기다리지 않게)
+  private static final Duration FAILURE_MEMORY = Duration.ofSeconds(30);
 
   private final RestClient dataGoKrRestClient;
   private final ApiProperties apiProperties;
   private final JsonMapper jsonMapper;
+  private final Cache<String, ExternalApiException> recentFailures = Caffeine.newBuilder()
+      .expireAfterWrite(FAILURE_MEMORY)
+      .maximumSize(1_000)
+      .build();
 
   public DataGoKrPage getPage(String path, Map<String, ?> params) {
     JsonNode body = call(path, params);
@@ -72,9 +82,21 @@ public class DataGoKrClient {
     if (apiProperties.getServiceKey() == null || apiProperties.getServiceKey().isBlank()) {
       throw new ExternalApiException(path, "DATA_GO_KR_SERVICE_KEY 가 설정되지 않았습니다.");
     }
+    // 키에는 인증키를 넣지 않는다 (경로 + 정렬한 파라미터)
+    String failureKey = path + new TreeMap<String, Object>(params);
+    ExternalApiException recentFailure = recentFailures.getIfPresent(failureKey);
+    if (recentFailure != null) {
+      throw recentFailure.recentFailure();
+    }
+
     log.debug("data.go.kr 호출: {} {}", path, params);
-    Response response = exchangeWithRetry(path, buildUri(path, params));
-    return parseBody(path, response);
+    try {
+      Response response = exchangeWithRetry(path, buildUri(path, params));
+      return parseBody(path, response);
+    } catch (ExternalApiException exception) {
+      recentFailures.put(failureKey, exception);
+      throw exception;
+    }
   }
 
   // 인증키(디코딩 키)와 모든 값을 URL 인코딩한다. type 또는 _type(공휴일 API)이 없으면 type=json 을 붙인다.

@@ -20,6 +20,11 @@ public class ExternalApiException extends AirportKrException {
     this.detail = detail;
   }
 
+  // 최근 실패를 다시 던질 때 쓴다 (같은 상태·코드, 로그에서 구분되게 detail 앞에 표시)
+  public ExternalApiException recentFailure() {
+    return new ExternalApiException(getStatus(), getErrorCode(), getMessage(), source, "최근 실패 재사용: " + detail);
+  }
+
   public static ExternalApiException timeout(String source, String detail) {
     return new ExternalApiException(
         HttpStatus.GATEWAY_TIMEOUT, "EXTERNAL_API_TIMEOUT", "외부 데이터 제공처의 응답이 늦습니다.", source, detail);
