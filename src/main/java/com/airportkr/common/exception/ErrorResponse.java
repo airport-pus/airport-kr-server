@@ -3,6 +3,7 @@ package com.airportkr.common.exception;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 
 @Schema(description = "오류 응답")
 public record ErrorResponse(
@@ -16,7 +17,7 @@ public record ErrorResponse(
         errorCode.getStatus().value(),
         errorCode.getErrorCode(),
         errorCode.getMessage(),
-        LocalDateTime.now()
+        now()
     );
   }
 
@@ -25,7 +26,12 @@ public record ErrorResponse(
         status,
         errorCode,
         message,
-        LocalDateTime.now()
+        now()
     );
+  }
+
+  // 응답의 다른 시각과 같은 형식(초 단위)으로 내보낸다
+  private static LocalDateTime now() {
+    return LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
   }
 }
