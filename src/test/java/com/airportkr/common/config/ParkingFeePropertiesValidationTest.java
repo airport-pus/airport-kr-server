@@ -35,6 +35,20 @@ class ParkingFeePropertiesValidationTest {
     return values;
   }
 
+  private static List<String> lot(int index, String id, String airport, String terminal, String feeGroupId) {
+    String prefix = "parking-fees.lots[" + index + "].";
+    List<String> values = new ArrayList<>(List.of(
+        prefix + "id=" + id,
+        prefix + "airport=" + airport,
+        prefix + "name=" + id,
+        prefix + "source-name=" + id,
+        prefix + "fee-group-id=" + feeGroupId));
+    if (terminal != null) {
+      values.add(prefix + "terminal=" + terminal);
+    }
+    return values;
+  }
+
   private ApplicationContextRunner with(List<String> values) {
     return runner.withPropertyValues(values.toArray(String[]::new));
   }
@@ -80,5 +94,55 @@ class ParkingFeePropertiesValidationTest {
   @Test
   void 요금표가_하나도_없으면_시작되지_않는다() {
     runner.run(context -> assertThat(context).hasFailed());
+  }
+
+  @Test
+  void 주차장이_있는_정상_설정은_시작된다() {
+    List<String> values = new ArrayList<>(validGroup(0, "PUS-P1P2"));
+    values.addAll(lot(0, "PUS-P1", "PUS", null, "PUS-P1P2"));
+
+    with(values).run(context -> assertThat(context).hasNotFailed());
+  }
+
+  @Test
+  void 주차장의_요금표가_없으면_시작되지_않는다() {
+    List<String> values = new ArrayList<>(validGroup(0, "PUS-P1P2"));
+    values.addAll(lot(0, "PUS-P1", "PUS", null, "PUS-P1"));
+
+    with(values).run(context -> assertThat(context).hasFailed());
+  }
+
+  @Test
+  void 주차장의_요금표가_다른_공항_것이면_시작되지_않는다() {
+    List<String> values = new ArrayList<>(validGroup(0, "PUS-P1P2"));
+    values.addAll(lot(0, "GMP-DOM1", "GMP", null, "PUS-P1P2"));
+
+    with(values).run(context -> assertThat(context).hasFailed());
+  }
+
+  @Test
+  void 주차장_id가_중복되면_시작되지_않는다() {
+    List<String> values = new ArrayList<>(validGroup(0, "PUS-P1P2"));
+    values.addAll(lot(0, "PUS-P1", "PUS", null, "PUS-P1P2"));
+    values.addAll(lot(1, "PUS-P1", "PUS", null, "PUS-P1P2"));
+
+    with(values).run(context -> assertThat(context).hasFailed());
+  }
+
+  @Test
+  void 터미널이_공항과_맞지_않으면_시작되지_않는다() {
+    List<String> withTerminal = new ArrayList<>(validGroup(0, "PUS-P1P2"));
+    withTerminal.addAll(lot(0, "PUS-P1", "PUS", "T1", "PUS-P1P2"));
+    with(withTerminal).run(context -> assertThat(context).hasFailed());
+
+    List<String> icnGroup = new ArrayList<>(validGroup(0, "ICN-SHORT"));
+    icnGroup.replaceAll(value -> value.replace("airport=PUS", "airport=ICN"));
+    List<String> withoutTerminal = new ArrayList<>(icnGroup);
+    withoutTerminal.addAll(lot(0, "ICN-T1-SHORT-B1", "ICN", null, "ICN-SHORT"));
+    with(withoutTerminal).run(context -> assertThat(context).hasFailed());
+
+    List<String> valid = new ArrayList<>(icnGroup);
+    valid.addAll(lot(0, "ICN-T1-SHORT-B1", "ICN", "T1", "ICN-SHORT"));
+    with(valid).run(context -> assertThat(context).hasNotFailed());
   }
 }

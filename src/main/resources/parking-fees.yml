@@ -1,4 +1,4 @@
-# 주차요금표 (직접 관리)
+# 주차요금표와 주차장 대응표 (직접 관리)
 # 출처: 각 공항 공식 홈페이지 주차요금, 인천공항 주차장 이용 약관 별표1, 공식 계산기 (docs/external-apis.md 3-5, 3-5-2)
 # 소형/대형: 기본 시간(분)·기본요금, 추가 단위(분)·단위요금, 하루 최대(평일/휴일). 인천은 요일 구분이 없어 평일=휴일.
 # 김포·김해·제주의 평일은 월~목, 휴일은 금~일과 법정공휴일.
@@ -100,3 +100,41 @@ parking-fees:
       free-minutes: 45
       small: { base-minutes: 60, base-fee: 500, unit-minutes: 15, unit-fee: 500, max-weekday: 10000, max-holiday: 10000 }
       large: { base-minutes: 60, base-fee: 600, unit-minutes: 15, unit-fee: 600, max-weekday: 12000, max-holiday: 12000 }
+
+  # 주차장 대응표 (docs/external-apis.md 3-6)
+  # source-name: 주차장 현황 API의 이름 (한국공항공사 parkingAirportCodeName, 인천 floor). 앞뒤 공백 빼고 정확히 같아야 연결된다.
+  # 대응표에 없는 이름이 오면 id·요금표 없이 목록 끝에 붙이고 WARN 로그를 남긴다.
+  lots:
+    - { id: GMP-DOM1, airport: GMP, name: 국내선 제1주차장, source-name: 국내선 제1주차장, fee-group-id: GMP-DOMESTIC }
+    - { id: GMP-DOM2, airport: GMP, name: 국내선 제2주차장, source-name: 국내선 제2주차장, fee-group-id: GMP-DOMESTIC }
+    - { id: GMP-INTL-BUILDING, airport: GMP, name: 국제선 주차빌딩, source-name: 국제선 주차빌딩, fee-group-id: GMP-INTERNATIONAL }
+    - { id: GMP-INTL-UNDERGROUND, airport: GMP, name: 국제선 지하주차장, source-name: 국제선 지하, fee-group-id: GMP-INTERNATIONAL }
+    - { id: GMP-CARGO, airport: GMP, name: 화물청사 주차장, source-name: 화물청사, fee-group-id: GMP-CARGO }
+
+    - { id: PUS-P1, airport: PUS, name: P1 여객주차장, source-name: P1 여객주차장, fee-group-id: PUS-P1P2 }
+    - { id: PUS-P2, airport: PUS, name: P2 여객주차장, source-name: P2 여객주차장, fee-group-id: PUS-P1P2 }
+    - { id: PUS-P3, airport: PUS, name: P3 여객(화물)주차장, source-name: P3 여객(화물), fee-group-id: PUS-P3 }
+
+    - { id: CJU-P1, airport: CJU, name: P1주차장, source-name: P1주차장, fee-group-id: CJU-P1 }
+    - { id: CJU-P2, airport: CJU, name: P2 장기주차장, source-name: P2장기주차장, fee-group-id: CJU-P2 }
+    - { id: CJU-CARGO, airport: CJU, name: 화물주차장, source-name: 화물주차장, fee-group-id: CJU-CARGO }
+
+    - { id: ICN-T1-SHORT-B1, airport: ICN, terminal: T1, name: 단기주차장 지하1층, source-name: T1 단기주차장지하1층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T1-SHORT-B2, airport: ICN, terminal: T1, name: 단기주차장 지하2층, source-name: T1 단기주차장지하2층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T1-SHORT-B3, airport: ICN, terminal: T1, name: 단기주차장 지하3층, source-name: T1 단기주차장지하3층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T1-SHORT-GROUND, airport: ICN, terminal: T1, name: 단기주차장 지상층, source-name: T1 단기주차장지상층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T1-LONG-P1, airport: ICN, terminal: T1, name: 장기 P1 주차장, source-name: T1 장기 P1 주차장, fee-group-id: ICN-LONG }
+    - { id: ICN-T1-LONG-P1-TOWER, airport: ICN, terminal: T1, name: 장기 P1 주차타워, source-name: T1 장기 P1 주차타워, fee-group-id: ICN-LONG }
+    - { id: ICN-T1-LONG-P2, airport: ICN, terminal: T1, name: 장기 P2 주차장, source-name: T1 장기 P2 주차장, fee-group-id: ICN-LONG }
+    - { id: ICN-T1-LONG-P2-TOWER, airport: ICN, terminal: T1, name: 장기 P2 주차타워, source-name: T1 장기 P2 주차타워, fee-group-id: ICN-LONG }
+    - { id: ICN-T1-LONG-P3, airport: ICN, terminal: T1, name: 장기 P3 주차장, source-name: T1 장기 P3 주차장, fee-group-id: ICN-LONG }
+    - { id: ICN-T1-RESERVED-P5, airport: ICN, terminal: T1, name: P5 예약주차장, source-name: T1 P5 예약주차장, fee-group-id: ICN-RESERVED }
+    - { id: ICN-T2-SHORT-BM, airport: ICN, terminal: T2, name: 단기주차장 지하M층, source-name: T2 단기주차장지하M층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T2-SHORT-1F, airport: ICN, terminal: T2, name: 단기주차장 지상1층, source-name: T2 단기주차장지상1층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T2-SHORT-2F, airport: ICN, terminal: T2, name: 단기주차장 지상2층, source-name: T2 단기주차장지상2층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T2-SHORT-3F, airport: ICN, terminal: T2, name: 단기주차장 지상3층, source-name: T2 단기주차장지상3층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T2-SHORT-4F, airport: ICN, terminal: T2, name: 단기주차장 지상4층, source-name: T2 단기주차장지상4층, fee-group-id: ICN-SHORT }
+    - { id: ICN-T2-LONG, airport: ICN, terminal: T2, name: 장기주차장, source-name: T2 장기 주차장, fee-group-id: ICN-LONG }
+    - { id: ICN-T2-LONG-P1-TOWER, airport: ICN, terminal: T2, name: P1 장기주차타워, source-name: T2 P1 장기주차타워, fee-group-id: ICN-LONG }
+    - { id: ICN-T2-LONG-P2-TOWER, airport: ICN, terminal: T2, name: P2 장기주차타워, source-name: T2 P2 장기주차타워, fee-group-id: ICN-LONG }
+    - { id: ICN-T2-RESERVED, airport: ICN, terminal: T2, name: 예약주차장, source-name: T2 예약 주차장, fee-group-id: ICN-RESERVED }
