@@ -54,7 +54,7 @@ public class ParkingFeeService {
 
     DiscountType discount = request.discount() == null ? DiscountType.NONE : request.discount();
 
-    // 공휴일을 못 받으면 요일만으로 계산하고 partial 로 알린다 (docs/design.md 10장)
+    // 공휴일을 못 받으면 요일만으로 계산하고 partial 로 알린다 (docs/design.md 5-5)
     Set<LocalDate> holidays = Set.of();
     boolean partial = false;
     if (group.getDayRule() == DayRule.WEEKDAY_HOLIDAY) {
