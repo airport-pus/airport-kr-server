@@ -210,6 +210,20 @@ public enum Airport {
 
 `GET /api/airports/{airport}/congestion`
 
+4개 공항이 **같은 형식**으로 나갑니다(결정, 10장). 출국장을 기본 단위로 두고, 원본이 수속 단계까지 주는 공항은 출국장 아래에 단계를 붙입니다.
+
+```
+공항 전체 (overall)
+ └ 터미널 (terminals, 인천만)
+    └ 출국장 (departureHalls)
+       └ 수속 단계 (stages, 김포·김해·제주만)
+```
+
+- 키는 공항과 상관없이 모두 같습니다. 값이 없으면 `null`입니다.
+- 목록(`terminals`, `departureHalls`, `stages`)은 해당이 없어도 `null`이 아니라 빈 배열 `[]`입니다.
+
+**인천**
+
 ```json
 {
   "airport": "ICN",
@@ -220,23 +234,45 @@ public enum Airport {
     { "terminal": "T1", "level": 2, "label": "보통", "waitMinutes": 25 },
     { "terminal": "T2", "level": 1, "label": "원활", "waitMinutes": 6 }
   ],
-  "areas": [
+  "departureHalls": [
     { "id": "T1-DG3_W", "name": "출국장 3 서편", "terminal": "T1", "level": 3, "label": "혼잡",
-      "waitMinutes": 42, "waitingCount": 209, "operatingHours": "00:00~24:00" },
+      "waitMinutes": 42, "waitingCount": 209, "operatingHours": "00:00~24:00", "stages": [] },
     { "id": "T1-DG2_E", "name": "출국장 2 동편", "terminal": "T1", "level": 0, "label": "미운영",
-      "waitMinutes": null, "waitingCount": null, "operatingHours": "06:00~19:00" }
+      "waitMinutes": null, "waitingCount": null, "operatingHours": "06:00~19:00", "stages": [] }
+  ]
+}
+```
+
+**김포·김해·제주**
+
+```json
+{
+  "airport": "PUS",
+  "updatedAt": "2026-12-07T20:55:00",
+  "partial": false,
+  "overall": { "level": 3, "label": "혼잡", "waitMinutes": null },
+  "terminals": [],
+  "departureHalls": [
+    { "id": "PUS-DOMESTIC", "name": "국내선 출국장", "terminal": null, "level": 3, "label": "혼잡",
+      "waitMinutes": null, "waitingCount": null, "operatingHours": null,
+      "stages": [
+        { "id": "SECTION_1", "name": "체크인 → 신분확인", "level": 3, "label": "혼잡" },
+        { "id": "SECTION_2", "name": "신분확인 → 보안검색", "level": 3, "label": "혼잡" },
+        { "id": "SECTION_3", "name": "보안검색 → 탑승", "level": 4, "label": "매우혼잡" }
+      ] }
   ]
 }
 ```
 
 - 레벨: 0 미운영, 1 원활, 2 보통, 3 혼잡, 4 매우혼잡 (external-apis.md 2-3). `label`은 레벨 이름입니다.
 - **김포·김해·제주** (국내선 출국장 기준)
-  - `areas`는 3구간입니다: `SECTION_1` 체크인 → 신분확인, `SECTION_2` 신분확인 → 보안검색, `SECTION_3` 보안검색 → 탑승. `terminal`·`waitMinutes`·`waitingCount`·`operatingHours`는 `null`입니다.
-  - `overall`은 API의 전체 레벨(`CGDR_ALL_LVL`)이고 `waitMinutes`는 `null`, `terminals`는 `null`입니다.
-  - 응답에 해당 공항 행이 없으면 `overall` 레벨 0, `areas` 빈 목록입니다.
+  - 원본은 공항 단위로 한 줄이라 `departureHalls`는 국내선 출국장 1곳(`{공항}-DOMESTIC`)입니다. 출국장 레벨과 `overall`은 API의 전체 레벨(`CGDR_ALL_LVL`)입니다.
+  - `stages`는 수속 단계 3개입니다: `SECTION_1` 체크인 → 신분확인, `SECTION_2` 신분확인 → 보안검색, `SECTION_3` 보안검색 → 탑승.
+  - 대기시간·대기 인원·운영시간은 원본에 없어 `null`, `terminals`는 빈 배열입니다.
+  - 응답에 해당 공항 행이 없으면 `overall` 레벨 0, `departureHalls` 빈 배열입니다.
   - `updatedAt`은 처리 시각(`PRC_HR`, `HH:mm`)에 오늘 날짜를 붙인 값입니다. 처리 시각이 지금보다 10분 넘게 늦으면(자정 직후) 전날로 봅니다.
 - **인천**
-  - `areas`는 출국장(T1 12곳, T2 8곳)입니다. 이름은 공식 홈페이지 표기를 따릅니다(T1 `DG3_E` → 출국장 3 동편, `W` → 서편 / T2 `DG1_A` → 출국장 1 A).
+  - `departureHalls`는 출국장(T1 12곳, T2 8곳)입니다. 이름은 공식 홈페이지 표기를 따릅니다(T1 `DG3_E` → 출국장 3 동편, `W` → 서편 / T2 `DG1_A` → 출국장 1 A). 원본에 수속 단계 구분이 없어 `stages`는 빈 배열입니다.
   - **운영 여부:** 운영시간(`operatingHours`) 범위 안이고 대기시간이 있을 때만 운영 중입니다. 운영시간이 비었거나 범위 밖이면 레벨 0이고 `waitMinutes`·`waitingCount`는 `null`입니다(결정, 10장). 운영이 끝난 출국장도 API가 대기시간(3~7분)을 계속 보내기 때문입니다(external-apis.md 2-2).
   - 운영 중인 출국장은 대기시간을 20·40·60분 기준으로 레벨을 매깁니다.
   - `terminals`: 터미널별로 운영 중인 출국장의 평균 대기시간(반올림)을 같은 기준으로 바꿉니다. 모두 미운영이면 레벨 0, `waitMinutes` `null`입니다.
@@ -521,6 +557,7 @@ parking-fees:
 | 혼잡도 레벨 변환 | 단위 테스트 | 19·20·39·40·59·60분 경계값, 한국공항공사 실수 레벨·범위 밖 값 | 구현됨 |
 | 혼잡도 출처별 변환 | `MockRestServiceServer`, 단위 테스트 | 2026-12-07 실제 응답: 한국공항공사 3구간·공항 행 없음·자정 직후 처리 시각 / 인천 운영시간 판정(경계, 24:00, 자정 넘는 범위, 빈 값), 출국장 이름, 터미널 평균, 높은 터미널, T1 실패 시 `partial`, 둘 다 실패 시 예외 | 구현됨 |
 | 혼잡도 서비스·캐시·API | 단위 테스트, 캐시 테스트, `@WebMvcTest` | 운영기관별 분기, 한국공항공사는 공항이 달라도 한 번만 호출, 응답 형식, 404, 502 | 구현됨 |
+| 혼잡도 응답 형식 통일 | JSON 변환 테스트 | 4개 공항의 키 구성이 같음, 해당 없는 목록도 빈 배열, 데이터 없는 공항도 같은 형식 | 구현됨 |
 | 외부 응답 파싱 | `MockRestServiceServer` | 실제 응답 JSON (인증키 가린 것)을 `src/test/resources/fixtures`에 저장 | |
 
 ---
@@ -560,6 +597,7 @@ parking-fees:
 | 2026-12-07 | 외부 API 실패 시 | 같은 요청은 30초 동안 다시 부르지 않고 바로 오류 응답 |
 | 2026-12-07 | 응답 형식·프런트 호환 | 구버전 API에 맞추지 않음. 프런트가 받기 편한 형식으로 정하고, 세부는 프런트와 협의 |
 | 2026-12-07 | 항공편 운항상태 이름 | `statusLabel`은 정해진 이름(공항과 상관없이 같음), 원문은 `statusText`로 분리 |
+| 2026-12-07 | 혼잡도 응답 구조 | 출국장 중심으로 4개 공항 같은 형식. 김포·김해·제주는 국내선 출국장 1곳 + 수속 단계 3개, 인천은 출국장 20곳(단계 없음). 해당 없는 목록은 빈 배열 |
 | 2026-12-07 | 노동절 | 주차요금에서 휴일로 계산 (공휴일 API `isHoliday=Y`를 그대로 따름) |
 
 ---
