@@ -17,7 +17,7 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 
-// 김포·김해·제주 출국장 혼잡도 (docs/external-apis.md 2-1). 국내선 출국장 기준
+// 김포·김해·제주 출국장 혼잡도 (docs/external-apis.md 2-1). 국내선 출국장 1곳을 수속 단계 3개로 나눈 값
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -37,7 +37,7 @@ public class KacCongestionService {
         .toList();
   }
 
-  // 공항 행이 없으면 데이터 없음(레벨 0)으로 돌려준다
+  // 공항 행이 없으면 데이터 없음(레벨 0, 출국장 없음)으로 돌려준다
   static CongestionResponse toResponse(Airport airport, List<KacCongestionInfo> infos, LocalDateTime now) {
     KacCongestionInfo info = infos.stream()
         .filter(item -> item.airportCode() != null && airport.name().equalsIgnoreCase(item.airportCode().trim()))
@@ -46,26 +46,26 @@ public class KacCongestionService {
     if (info == null) {
       log.warn("한국공항공사 혼잡도에 {} 공항 데이터가 없습니다.", airport);
       return new CongestionResponse(airport.name(), null, false,
-          CongestionResponse.Overall.of(CongestionLevel.CLOSED, null), null, List.of());
+          CongestionResponse.Overall.of(CongestionLevel.CLOSED, null), List.of(), List.of());
     }
 
-    List<CongestionResponse.Area> areas = List.of(
-        area("SECTION_1", "체크인 → 신분확인", info.sectionALevel()),
-        area("SECTION_2", "신분확인 → 보안검색", info.sectionBLevel()),
-        area("SECTION_3", "보안검색 → 탑승", info.sectionCLevel()));
+    CongestionLevel overallLevel = CongestionLevel.fromLevel(info.overallLevel());
+    List<CongestionResponse.Stage> stages = List.of(
+        CongestionResponse.Stage.of("SECTION_1", "체크인 → 신분확인", CongestionLevel.fromLevel(info.sectionALevel())),
+        CongestionResponse.Stage.of("SECTION_2", "신분확인 → 보안검색", CongestionLevel.fromLevel(info.sectionBLevel())),
+        CongestionResponse.Stage.of("SECTION_3", "보안검색 → 탑승", CongestionLevel.fromLevel(info.sectionCLevel())));
+    CongestionResponse.DepartureHall hall = new CongestionResponse.DepartureHall(
+        airport.name() + "-DOMESTIC", "국내선 출국장", null, overallLevel.getLevel(), overallLevel.getLabel(),
+        null, null, null, stages);
+
     return new CongestionResponse(
         airport.name(),
         parseProcessedAt(info.processedAt(), now),
         false,
-        CongestionResponse.Overall.of(CongestionLevel.fromLevel(info.overallLevel()), null),
-        null,
-        areas
+        CongestionResponse.Overall.of(overallLevel, null),
+        List.of(),
+        List.of(hall)
     );
-  }
-
-  private static CongestionResponse.Area area(String id, String name, Double value) {
-    CongestionLevel level = CongestionLevel.fromLevel(value);
-    return new CongestionResponse.Area(id, name, null, level.getLevel(), level.getLabel(), null, null, null);
   }
 
   // "20:55" 에 오늘 날짜를 붙인다

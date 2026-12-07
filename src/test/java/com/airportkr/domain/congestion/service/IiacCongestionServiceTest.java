@@ -85,15 +85,16 @@ class IiacCongestionServiceTest {
   void 운영시간_안의_출국장만_레벨을_매기고_나머지는_미운영() {
     CongestionResponse response = IiacCongestionService.toResponse(T1_ITEMS, T2_ITEMS, NOW);
 
-    assertThat(response.areas()).hasSize(20);
-    assertThat(response.areas()).filteredOn(area -> area.level() > 0)
-        .extracting(CongestionResponse.Area::id)
+    assertThat(response.departureHalls()).hasSize(20);
+    assertThat(response.departureHalls()).filteredOn(hall -> hall.level() > 0)
+        .extracting(CongestionResponse.DepartureHall::id)
         .containsExactly("T1-DG3_E", "T1-DG3_W", "T1-DG5_E", "T1-DG5_W", "T2-DG1_A", "T2-DG1_B", "T2-DG1_C", "T2-DG1_D");
-    assertThat(response.areas().get(4)).isEqualTo(new CongestionResponse.Area(
-        "T1-DG3_E", "출국장 3 동편", Terminal.T1, 2, "보통", 22, 103, "00:00~24:00"));
-    assertThat(response.areas().get(2)).isEqualTo(new CongestionResponse.Area(
-        "T1-DG2_E", "출국장 2 동편", Terminal.T1, 0, "미운영", null, null, "06:00~19:00"));
-    assertThat(response.areas().get(0).operatingHours()).isNull();
+    assertThat(response.departureHalls().get(4)).isEqualTo(new CongestionResponse.DepartureHall(
+        "T1-DG3_E", "출국장 3 동편", Terminal.T1, 2, "보통", 22, 103, "00:00~24:00", List.of()));
+    assertThat(response.departureHalls().get(2)).isEqualTo(new CongestionResponse.DepartureHall(
+        "T1-DG2_E", "출국장 2 동편", Terminal.T1, 0, "미운영", null, null, "06:00~19:00", List.of()));
+    assertThat(response.departureHalls().get(0).operatingHours()).isNull();
+    assertThat(response.departureHalls()).allSatisfy(hall -> assertThat(hall.stages()).isEmpty());
   }
 
   @Test
@@ -150,7 +151,7 @@ class IiacCongestionServiceTest {
     CongestionResponse response = IiacCongestionService.toResponse(
         List.of(gate("DG3_E", "P01", "", "10", "00:00~24:00")), List.of(), NOW);
 
-    assertThat(response.areas().get(0).level()).isZero();
+    assertThat(response.departureHalls().get(0).level()).isZero();
   }
 
   @Test
@@ -182,8 +183,8 @@ class IiacCongestionServiceTest {
 
     CongestionResponse response = iiacCongestionService.getCongestion();
 
-    assertThat(response.areas()).extracting(CongestionResponse.Area::id).containsExactly("T1-DG3_E", "T2-DG1_A");
-    assertThat(response.areas()).extracting(CongestionResponse.Area::waitMinutes).containsExactly(22, 6);
+    assertThat(response.departureHalls()).extracting(CongestionResponse.DepartureHall::id).containsExactly("T1-DG3_E", "T2-DG1_A");
+    assertThat(response.departureHalls()).extracting(CongestionResponse.DepartureHall::waitMinutes).containsExactly(22, 6);
     assertThat(response.partial()).isFalse();
     server.verify();
   }

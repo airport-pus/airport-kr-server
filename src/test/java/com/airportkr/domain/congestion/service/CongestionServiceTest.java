@@ -37,7 +37,8 @@ class CongestionServiceTest {
 
     assertThat(response.airport()).isEqualTo("PUS");
     assertThat(response.overall().level()).isEqualTo(3);
-    assertThat(response.areas()).extracting(CongestionResponse.Area::level).containsExactly(3, 3, 4);
+    assertThat(response.departureHalls()).singleElement()
+        .satisfies(hall -> assertThat(hall.stages()).extracting(CongestionResponse.Stage::level).containsExactly(3, 3, 4));
     verifyNoInteractions(iiacCongestionService);
   }
 

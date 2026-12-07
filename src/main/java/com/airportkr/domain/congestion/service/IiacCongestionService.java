@@ -73,17 +73,17 @@ public class IiacCongestionService {
 
   // 실패한 터미널은 null. 터미널 레벨은 운영 중인 출국장 평균, 공항 전체는 두 터미널 중 높은 레벨 (docs/design.md 5-3)
   static CongestionResponse toResponse(List<IiacCongestionInfo> t1, List<IiacCongestionInfo> t2, LocalTime now) {
-    List<CongestionResponse.Area> areas = new ArrayList<>();
+    List<CongestionResponse.DepartureHall> halls = new ArrayList<>();
     List<CongestionResponse.TerminalCongestion> terminals = new ArrayList<>();
     List<IiacCongestionInfo> all = new ArrayList<>();
 
     for (Map.Entry<Terminal, List<IiacCongestionInfo>> entry : terminalEntries(t1, t2)) {
-      List<CongestionResponse.Area> terminalAreas = entry.getValue().stream()
+      List<CongestionResponse.DepartureHall> terminalHalls = entry.getValue().stream()
           .filter(info -> info.gateId() != null && !info.gateId().isBlank())
-          .map(info -> toArea(entry.getKey(), info, now))
+          .map(info -> toHall(entry.getKey(), info, now))
           .toList();
-      areas.addAll(terminalAreas);
-      terminals.add(summarize(entry.getKey(), terminalAreas));
+      halls.addAll(terminalHalls);
+      terminals.add(summarize(entry.getKey(), terminalHalls));
       all.addAll(entry.getValue());
     }
 
@@ -99,7 +99,7 @@ public class IiacCongestionService {
         .max(Comparator.naturalOrder())
         .orElse(null);
 
-    return new CongestionResponse(Airport.ICN.name(), updatedAt, t1 == null || t2 == null, overall, terminals, areas);
+    return new CongestionResponse(Airport.ICN.name(), updatedAt, t1 == null || t2 == null, overall, terminals, halls);
   }
 
   private static List<Map.Entry<Terminal, List<IiacCongestionInfo>>> terminalEntries(List<IiacCongestionInfo> t1,
@@ -115,7 +115,7 @@ public class IiacCongestionService {
   }
 
   // 운영시간 밖이거나 운영시간·대기시간이 비어 있으면 미운영. 운영이 끝난 출국장도 대기시간 값이 계속 온다.
-  private static CongestionResponse.Area toArea(Terminal terminal, IiacCongestionInfo info, LocalTime now) {
+  private static CongestionResponse.DepartureHall toHall(Terminal terminal, IiacCongestionInfo info, LocalTime now) {
     String gateId = info.gateId().trim();
     String operatingHours = info.operatingTime() == null || info.operatingTime().isBlank() ? null : info.operatingTime().trim();
     Integer waitMinutes = parseInt(info.waitTime());
@@ -124,16 +124,18 @@ public class IiacCongestionService {
 
     if (waitMinutes == null || !isOperating(operatingHours, now)) {
       CongestionLevel closed = CongestionLevel.CLOSED;
-      return new CongestionResponse.Area(id, name, terminal, closed.getLevel(), closed.getLabel(), null, null, operatingHours);
+      return new CongestionResponse.DepartureHall(id, name, terminal, closed.getLevel(), closed.getLabel(), null, null,
+          operatingHours, List.of());
     }
     CongestionLevel level = CongestionLevel.fromWaitMinutes(waitMinutes);
-    return new CongestionResponse.Area(id, name, terminal, level.getLevel(), level.getLabel(), waitMinutes,
-        parseInt(info.waitLength()), operatingHours);
+    return new CongestionResponse.DepartureHall(id, name, terminal, level.getLevel(), level.getLabel(), waitMinutes,
+        parseInt(info.waitLength()), operatingHours, List.of());
   }
 
-  private static CongestionResponse.TerminalCongestion summarize(Terminal terminal, List<CongestionResponse.Area> areas) {
-    List<Integer> waits = areas.stream()
-        .map(CongestionResponse.Area::waitMinutes)
+  private static CongestionResponse.TerminalCongestion summarize(Terminal terminal,
+                                                                 List<CongestionResponse.DepartureHall> halls) {
+    List<Integer> waits = halls.stream()
+        .map(CongestionResponse.DepartureHall::waitMinutes)
         .filter(Objects::nonNull)
         .toList();
     if (waits.isEmpty()) {

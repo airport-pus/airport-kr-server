@@ -66,18 +66,19 @@ class KacCongestionServiceTest {
   }
 
   @Test
-  void 공항_행을_3구간과_전체_레벨로_바꾼다() {
+  void 공항_행을_국내선_출국장_1곳과_수속_단계_3개로_바꾼다() {
     CongestionResponse response = KacCongestionService.toResponse(Airport.CJU, fetch(), NOW);
 
     assertThat(response.airport()).isEqualTo("CJU");
     assertThat(response.updatedAt()).isEqualTo(LocalDateTime.of(2026, 12, 7, 20, 55));
     assertThat(response.partial()).isFalse();
     assertThat(response.overall()).isEqualTo(new CongestionResponse.Overall(2, "보통", null));
-    assertThat(response.terminals()).isNull();
-    assertThat(response.areas()).containsExactly(
-        new CongestionResponse.Area("SECTION_1", "체크인 → 신분확인", null, 1, "원활", null, null, null),
-        new CongestionResponse.Area("SECTION_2", "신분확인 → 보안검색", null, 1, "원활", null, null, null),
-        new CongestionResponse.Area("SECTION_3", "보안검색 → 탑승", null, 3, "혼잡", null, null, null));
+    assertThat(response.terminals()).isEmpty();
+    assertThat(response.departureHalls()).containsExactly(new CongestionResponse.DepartureHall(
+        "CJU-DOMESTIC", "국내선 출국장", null, 2, "보통", null, null, null, List.of(
+            new CongestionResponse.Stage("SECTION_1", "체크인 → 신분확인", 1, "원활"),
+            new CongestionResponse.Stage("SECTION_2", "신분확인 → 보안검색", 1, "원활"),
+            new CongestionResponse.Stage("SECTION_3", "보안검색 → 탑승", 3, "혼잡"))));
   }
 
   @Test
@@ -85,7 +86,8 @@ class KacCongestionServiceTest {
     CongestionResponse response = KacCongestionService.toResponse(Airport.PUS, fetch(), NOW);
 
     assertThat(response.overall()).isEqualTo(new CongestionResponse.Overall(0, "미운영", null));
-    assertThat(response.areas()).isEmpty();
+    assertThat(response.terminals()).isEmpty();
+    assertThat(response.departureHalls()).isEmpty();
     assertThat(response.updatedAt()).isNull();
   }
 
