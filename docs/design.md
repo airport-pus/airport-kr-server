@@ -129,7 +129,7 @@ public enum Airport {
 |---|---|---|---|
 | `type` | O | `DEPARTURE`, `ARRIVAL` | 출발 / 도착 |
 | `line` | | `DOMESTIC`, `INTERNATIONAL` | 생략하면 전체 |
-| `terminal` | | `T1`, `T2` | 인천만. 생략하면 두 터미널 |
+| `terminal` | | `T1`, `T2` | 인천만. 생략하면 두 터미널. 탑승동 편(게이트 101번 이후)은 `T1` |
 | `flightNumber` | | 예: `KE1505` | 편명 검색. 코드쉐어 편명으로 검색해도 마스터 편을 돌려줌 |
 | `from` | | `HH:mm` | 이 시각 이후 편만(변경 시각, 없으면 예정 시각 기준). 생략하면 **지금 − 30분** 이후 |
 
