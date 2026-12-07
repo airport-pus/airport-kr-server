@@ -67,9 +67,9 @@ com.airportkr
     │   ├── service         CongestionService, KacCongestionService, IiacCongestionService, dto/(외부 응답)
     │   └── presentation    CongestionController, dto/CongestionResponse
     ├── parking
-    │   ├── exception       FeeGroupNotFoundException, VehicleTypeNotSupportedException
-    │   ├── service         ParkingService, ParkingFeeService, (운영기관별 현황 서비스), dto/(외부 응답)
-    │   └── presentation    ParkingController, dto/(ParkingLotResponse, ParkingFeeRequest, ParkingFeeResponse), dto/value/(enum)
+    │   ├── exception       FeeGroupNotFoundException, VehicleTypeNotSupportedException, InvalidParkingPeriodException
+    │   ├── service         ParkingLotService, KacParkingLotService, IiacParkingLotService, ParkingFeeService, ParkingFeeCalculator, dto/(외부 응답)
+    │   └── presentation    ParkingLotController, ParkingFeeController, dto/(ParkingLotListResponse, ParkingFeeRequest, ParkingFeeResponse ...), dto/value/(enum)
     └── holiday
         └── service         HolidayService (내부 전용, 컨트롤러 없음)
 
@@ -115,7 +115,7 @@ public enum Airport {
 |---|---|---|---|
 | GET | `/api/airports/{airport}/flights` | 오늘 항공편 목록 | 구현됨 |
 | GET | `/api/airports/{airport}/congestion` | 출국장 혼잡도 | |
-| GET | `/api/airports/{airport}/parking-lots` | 주차장 현황 | |
+| GET | `/api/airports/{airport}/parking-lots` | 주차장 현황 | 구현됨 |
 | POST | `/api/airports/{airport}/parking-fee` | 주차요금 계산 | 구현됨 |
 | GET | `/api/airports/{airport}/parking-fee/groups` | 요금표 목록 | 구현됨 |
 
@@ -243,10 +243,17 @@ public enum Airport {
 }
 ```
 
-- `id`는 우리가 정한 고정 ID입니다. 외부 API의 이름과의 대응은 `parking-fees.yml`에서 관리합니다(3-6).
+- `id`는 우리가 정한 고정 ID입니다. 외부 API의 이름과의 대응은 `parking-fees.yml`의 `lots`에서 관리합니다(7장, external-apis.md 3-6).
 - `feeGroupId`는 요금 계산에 쓰는 요금표 ID입니다. 여러 주차장이 같은 요금표를 쓸 수 있습니다(예: 김해 P1, P2).
-- `status`: 한국공항공사는 API의 `parkingCongestion` 값을 정규화합니다. 인천은 API에 상태가 없어서 `occupancyRate`로 계산합니다. 기준은 **미정**입니다(10장).
-- 인천 `parkingarea`가 0인 구역(미운영)은 목록에서 뺍니다.
+- `terminal`은 인천만 `T1`·`T2`이고, 다른 공항은 `null`입니다.
+- 순서는 대응표 순서입니다. 대응표에 없는 새 주차장이 오면 `id`·`feeGroupId`·`terminal`을 `null`로, `name`은 API 이름 그대로 목록 끝에 붙이고 WARN 로그를 남깁니다.
+- `occupancyRate` = 주차 대수 ÷ 전체 면수 × 100, 소수 첫째 자리 반올림. 100을 넘을 수 있고, 그때 `availableSpaces`는 0입니다.
+- `status`(`SMOOTH` 원활, `CONGESTED` 혼잡, `FULL` 만차)
+  - 한국공항공사: API의 `parkingCongestion`(`원활`·`혼잡`·`만차`)을 그대로 씁니다. 알 수 없는 값이면 인천과 같은 기준으로 계산합니다.
+  - 인천: API에 상태가 없어 점유율로 정합니다. **90% 미만 원활, 98% 미만 혼잡, 그 이상 만차** (결정, 10장)
+- `updatedAt`은 원본 데이터의 기준 시각(주차장 중 가장 최근)입니다. 한국공항공사 `sysGetdate`+`sysGettime`, 인천 `datetm`.
+- 전체 면수가 0인 구역(인천 미운영 등)과 숫자가 아닌 항목은 목록에서 뺍니다.
+- 외부 API가 실패하면 502(시간 초과는 504)입니다. 출처가 하나라 부분 결과는 없습니다.
 
 ### 5-5. 주차요금 계산
 
@@ -411,7 +418,15 @@ parking-fees:
 - 인천은 요일 구분이 없어 `max-weekday`와 `max-holiday`를 같은 값으로 적습니다.
 - 인천 화물(최초 45분 무료, 이후 15분마다 500원)은 `free-minutes: 45` + 기본 60분 500원 + 15분마다 500원으로 표현합니다.
 - **검증:** 직접 관리하는 값이라 오타·누락이 있으면 서버가 시작되지 않습니다. 0이나 빈 값이 들어가 무료로 계산되는 것을 막기 위해서입니다. `id`·`name`·`airport`·`day-rule`·`small` 필수, 요금과 시간은 양수, `id` 중복 불가.
-- 주차장 현황(4단계)에서 쓸 주차장 대응(`lots`, 3-6)은 그때 추가합니다.
+- 같은 파일에 주차장 대응표(`lots`, external-apis.md 3-6)가 있습니다. 현황 API의 주차장 이름(`source-name`)을 우리 주차장 ID·이름·터미널·요금표로 연결합니다(30곳: 김포 5, 김해 3, 제주 3, 인천 19).
+
+```yaml
+  lots:
+    - { id: GMP-DOM1, airport: GMP, name: 국내선 제1주차장, source-name: 국내선 제1주차장, fee-group-id: GMP-DOMESTIC }
+    - { id: ICN-T1-SHORT-B1, airport: ICN, terminal: T1, name: 단기주차장 지하1층, source-name: T1 단기주차장지하1층, fee-group-id: ICN-SHORT }
+```
+
+- 대응표 검증: `id` 중복 불가, 한 공항에 같은 `source-name` 중복 불가, `fee-group-id`는 같은 공항의 요금표여야 함, 인천은 터미널 필수이고 다른 공항은 비워 둠. 어기면 서버가 시작되지 않습니다.
 
 ---
 
@@ -466,6 +481,11 @@ parking-fees:
 | 항공편 출처별 변환 | `MockRestServiceServer` | 한국공항공사 출발·도착 변환, 자정 넘긴 지연, 코드쉐어 대응표 실패 시 `partial` / 인천 T1·T2 합치기, T1 403 시 `partial`, 둘 다 실패 시 502, 전날 예정 도착편 | 구현됨 |
 | 항공편 필터·정렬 | 단위 테스트 | 지금 − 30분, `from`, 변경 시각 기준, 편명·코드쉐어 검색, 터미널(인천만), 자정 직후, 정렬 | 구현됨 |
 | 항공편 API | `@WebMvcTest` | 파라미터 전달, `type` 누락 400, 잘못된 값 400, 없는 공항 404, 외부 오류 502 | 구현됨 |
+| 주차장 상태 | 단위 테스트 | 점유율 89.9·90·97.9·98% 경계값, 한국공항공사 상태 이름 | 구현됨 |
+| 주차장 현황 출처별 변환 | `MockRestServiceServer` | 한국공항공사 실수 대수·기준 시각, 인천 문자열 숫자·`datetm`, 면수 0·숫자 아닌 항목 제외, 외부 오류 | 구현됨 |
+| 주차장 현황 서비스 | 단위 테스트 | 대응표 순서·ID·요금표·터미널, API 상태 우선, 점유율 계산, 남은 면수 0 하한, 대응표에 없는 주차장 | 구현됨 |
+| 주차장 대응표 설정 | `@SpringJUnitConfig`, `ApplicationContextRunner` | 2026-12-02 현황 API의 이름 30개가 모두 대응표에 있음, 없는 요금표·다른 공항 요금표·중복 id·터미널 불일치면 시작 실패 | 구현됨 |
+| 주차장 현황 캐시·API | 캐시 테스트, `@WebMvcTest` | 같은 공항은 한 번만 호출, 응답 형식, 404, 502 | 구현됨 |
 | 혼잡도 레벨 변환 | 단위 테스트 | 19·20·39·40·59·60분 경계값 | |
 | 외부 응답 파싱 | `MockRestServiceServer` | 실제 응답 JSON (인증키 가린 것)을 `src/test/resources/fixtures`에 저장 | |
 
@@ -477,7 +497,6 @@ parking-fees:
 |---|---|---|
 | 응답 형식·프런트 호환 | 5장 | 프런트가 구버전 API를 그대로 쓰고 있다면 호환 여부를 정해야 함 |
 | 인천 혼잡도 전체 레벨 | 운영 중 출국장 평균 대기시간 | 터미널별 전체 레벨도 줄지 |
-| 인천 주차장 상태 기준 | 미정 | 예: 점유율 90% 미만 원활, 98% 미만 혼잡, 그 이상 만차 |
 | 요금 변경 확인 기능 | 후순위 (6-3) | 1차 출시 포함 여부 |
 
 **결정 기록**
@@ -500,6 +519,7 @@ parking-fees:
 | 2026-12-02 | 주차요금: 주차장 지정 | 요금표 ID(`feeGroupId`) + 요금표 목록 API. 주차장 현황 응답에 각 주차장의 `feeGroupId`를 넣어 연결 |
 | 2026-12-02 | 주차요금: 인천 둘째 24시간 구간 | 김포·김해·제주와 같은 규칙(기본요금 없이 단위요금). 인천 계산기 코드로 확인 (external-apis.md 3-5) |
 | 2026-12-02 | 주차요금: 인천 장기주차장 대형 | 계산 가능 (30분마다 1,200원, 하루 최대 12,000원). 약관 별표1 기준 |
+| 2026-12-02 | 인천 주차장 상태 기준 | 점유율 90% 미만 원활, 98% 미만 혼잡, 그 이상 만차 |
 
 ---
 
@@ -508,7 +528,7 @@ parking-fees:
 1. ✅ 프로젝트 생성과 공통 기반: 공통 호출기, 예외·로그, 설정(API·CORS·캐시·Swagger), 공항 모델 (2026-12-01)
 2. ✅ 항공편 (코드쉐어 묶기, 부분 실패 처리) (2026-12-01)
 3. ✅ 주차요금 계산 (2026-12-02)
-4. 주차장 현황: 주차장 대응표(`parking-fees.yml`)를 3과 함께 씀
+4. ✅ 주차장 현황: 주차장 대응표(`parking-fees.yml` `lots`)로 요금표와 연결 (2026-12-02)
 5. 출국장 혼잡도
 6. 캐시 적용, Swagger 문서 정리
 7. (후순위) 요금 변경 확인, 배포
