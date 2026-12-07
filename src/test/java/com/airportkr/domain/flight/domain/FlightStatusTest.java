@@ -34,6 +34,19 @@ class FlightStatusTest {
   }
 
   @Test
+  void 화면에_보일_이름은_원문과_상관없이_같다() {
+    assertThat(FlightStatus.from("게이트변경").labelOf("게이트변경")).isEqualTo("탑승구 변경");
+    assertThat(FlightStatus.from("탑승구 변경").labelOf("탑승구 변경")).isEqualTo("탑승구 변경");
+    assertThat(FlightStatus.from("사전결항").labelOf("사전결항")).isEqualTo("결항");
+    assertThat(FlightStatus.from(null).labelOf(null)).isEqualTo("예정");
+  }
+
+  @Test
+  void 모르는_상태는_원문을_이름으로_쓴다() {
+    assertThat(FlightStatus.from(" 확인중 ").labelOf(" 확인중 ")).isEqualTo("확인중");
+  }
+
+  @Test
   void 공백은_무시한다() {
     assertThat(FlightStatus.from(" 출발 ")).isEqualTo(FlightStatus.DEPARTED);
     assertThat(FlightStatus.from("탑승장입장")).isEqualTo(FlightStatus.BOARDING_SOON);

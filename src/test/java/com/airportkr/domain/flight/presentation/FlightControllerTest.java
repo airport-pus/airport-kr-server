@@ -39,7 +39,7 @@ class FlightControllerTest {
         "KE1505", List.of("OZ1505"), "대한항공", LineType.DOMESTIC,
         new FlightResponse.Place("PUS", "부산/김해"), new FlightResponse.Place("CJU", "제주"),
         LocalDateTime.of(2026, 12, 1, 6, 30), LocalDateTime.of(2026, 12, 1, 6, 38),
-        FlightStatus.DEPARTED, "출발", "31", null);
+        FlightStatus.GATE_CHANGED, "탑승구 변경", "게이트변경", "31", null);
     return new FlightListResponse("PUS", FlightType.DEPARTURE, LocalDateTime.of(2026, 12, 1, 9, 0), false, List.of(flight));
   }
 
@@ -59,7 +59,9 @@ class FlightControllerTest {
         .andExpect(jsonPath("$.flights[0].codeshareFlightNumbers[0]").value("OZ1505"))
         .andExpect(jsonPath("$.flights[0].origin.code").value("PUS"))
         .andExpect(jsonPath("$.flights[0].scheduledAt").value("2026-12-01T06:30:00"))
-        .andExpect(jsonPath("$.flights[0].status").value("DEPARTED"));
+        .andExpect(jsonPath("$.flights[0].status").value("GATE_CHANGED"))
+        .andExpect(jsonPath("$.flights[0].statusLabel").value("탑승구 변경"))
+        .andExpect(jsonPath("$.flights[0].statusText").value("게이트변경"));
 
     verify(flightService).getFlights("pus", FlightType.DEPARTURE, LineType.DOMESTIC, null, null, LocalTime.of(9, 30));
   }

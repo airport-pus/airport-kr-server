@@ -20,7 +20,8 @@ public record FlightResponse(
     @Schema(description = "예정 시각", example = "2026-12-01T15:00:00") LocalDateTime scheduledAt,
     @Schema(description = "변경 시각", example = "2026-12-01T15:10:00") LocalDateTime estimatedAt,
     @Schema(description = "운항상태", example = "DELAYED") FlightStatus status,
-    @Schema(description = "운항상태 원문", example = "지연") String statusLabel,
+    @Schema(description = "운항상태 이름 (화면 표시용, 공항과 상관없이 같은 이름)", example = "지연") String statusLabel,
+    @Schema(description = "공항이 보낸 운항상태 원문 (없으면 null)", example = "지연") String statusText,
     @Schema(description = "게이트", example = "3") String gate,
     @Schema(description = "터미널 (인천만)", example = "T1") Terminal terminal
 ) {
@@ -33,6 +34,8 @@ public record FlightResponse(
   }
 
   public static FlightResponse from(Flight flight) {
+    FlightStatus status = FlightStatus.from(flight.statusLabel());
+    String statusText = flight.statusLabel() == null || flight.statusLabel().isBlank() ? null : flight.statusLabel().strip();
     return new FlightResponse(
         flight.flightNumber(),
         flight.codeshareFlightNumbers(),
@@ -42,8 +45,9 @@ public record FlightResponse(
         new Place(flight.destinationCode(), flight.destinationName()),
         flight.scheduledAt(),
         flight.estimatedAt(),
-        FlightStatus.from(flight.statusLabel()),
-        flight.statusLabel(),
+        status,
+        status.labelOf(flight.statusLabel()),
+        statusText,
         flight.gate(),
         flight.terminal()
     );

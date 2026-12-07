@@ -1,42 +1,50 @@
 package com.airportkr.domain.flight.domain;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Getter;
 
+@Getter
 @Schema(enumAsRef = true, description = """
-      운항상태 (원문은 statusLabel)
+      운항상태 (화면에 보일 이름은 statusLabel, 공항이 보낸 원문은 statusText)
 
-      - `SCHEDULED`: 예정 (상태 없음)
+      - `SCHEDULED`: 예정 (원문 없음)
       - `CHECK_IN`: 수속중
       - `CHECK_IN_CLOSING`: 마감예정
       - `CHECK_IN_CLOSED`: 수속마감
-      - `BOARDING_SOON`: 탑승준비, 탑승장 입장
+      - `BOARDING_SOON`: 탑승준비 (원문: 탑승준비, 탑승장 입장)
       - `BOARDING`: 탑승중
       - `BOARDING_CLOSED`: 탑승마감
-      - `GATE_CHANGED`: 탑승구 변경, 게이트변경
+      - `GATE_CHANGED`: 탑승구 변경 (원문: 탑승구 변경, 게이트변경)
       - `DEPARTED`: 출발
       - `ARRIVED`: 도착
       - `LANDED`: 착륙
       - `DELAYED`: 지연
-      - `CANCELLED`: 결항, 사전결항
+      - `CANCELLED`: 결항 (원문: 결항, 사전결항)
       - `DIVERTED`: 회항
-      - `OTHER`: 그 밖의 상태""")
+      - `OTHER`: 그 밖의 상태 (이름은 원문 그대로)""")
 public enum FlightStatus {
 
-  SCHEDULED,
-  CHECK_IN,
-  CHECK_IN_CLOSING,
-  CHECK_IN_CLOSED,
-  BOARDING_SOON,
-  BOARDING,
-  BOARDING_CLOSED,
-  GATE_CHANGED,
-  DEPARTED,
-  ARRIVED,
-  LANDED,
-  DELAYED,
-  CANCELLED,
-  DIVERTED,
-  OTHER;
+  SCHEDULED("예정"),
+  CHECK_IN("수속중"),
+  CHECK_IN_CLOSING("마감예정"),
+  CHECK_IN_CLOSED("수속마감"),
+  BOARDING_SOON("탑승준비"),
+  BOARDING("탑승중"),
+  BOARDING_CLOSED("탑승마감"),
+  GATE_CHANGED("탑승구 변경"),
+  DEPARTED("출발"),
+  ARRIVED("도착"),
+  LANDED("착륙"),
+  DELAYED("지연"),
+  CANCELLED("결항"),
+  DIVERTED("회항"),
+  OTHER("기타");
+
+  private final String label;
+
+  FlightStatus(String label) {
+    this.label = label;
+  }
 
   public static FlightStatus from(String label) {
     if (label == null || label.isBlank()) {
@@ -59,5 +67,10 @@ public enum FlightStatus {
       case "회항" -> DIVERTED;
       default -> OTHER;
     };
+  }
+
+  // 화면에 보일 이름. 모르는 상태(OTHER)는 새 값이라도 보이도록 원문을 그대로 쓴다
+  public String labelOf(String original) {
+    return this == OTHER ? original.strip() : label;
   }
 }
